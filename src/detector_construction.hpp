@@ -22,6 +22,7 @@
 #include <G4SDManager.hh>
 #include <G4String.hh>
 #include <G4VUserDetectorConstruction.hh>
+#include <cstdint>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -38,7 +39,7 @@
 
 namespace SHiP::aegir::g4 {
 
-enum class SDMode { scoring, crossing };
+enum class SDMode : std::uint8_t { scoring, merged, crossing };
 
 class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
   IGeometrySource const*
@@ -213,6 +214,8 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     G4VSensitiveDetector* sd = nullptr;
     if (sd_mode_ == SDMode::crossing) {
       sd = new CrossingSD("CrossingSD", &sensitive_, ke_threshold_);
+    } else if (sd_mode_ == SDMode::merged) {
+      sd = new MergedScoringSD("MergedScoringSD", &sensitive_);
     } else {
       sd = new ScoringSD("ScoringSD", &sensitive_);
     }

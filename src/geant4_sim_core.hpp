@@ -13,13 +13,16 @@
 #include <G4UserStackingAction.hh>
 #include <G4UserSteppingAction.hh>
 #include <G4UserTrackingAction.hh>
+#include <G4VPhysicalVolume.hh>
 #include <G4VProcess.hh>
 #include <G4VSensitiveDetector.hh>
+#include <G4VTouchable.hh>
 #include <SHiP/QuantityView.hpp>
 #include <SHiP/SimHit.hpp>
 #include <SHiP/SimParticle.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -146,6 +149,107 @@ class ScoringSD : public G4VSensitiveDetector {
 
  private:
   SensitiveVolumeIds const* sensitive_;
+};
+
+// Like ScoringSD, but merges every step a track takes in one placement of a
+// sensitive volume into a single SimHit, emitted at the end of the event: a
+// track crossing a straw gives one hit with the total deposit, not one hit
+// per Geant4 step.
+//
+// Position, momentum and time are those of the track's first step in the
+// placement, its entry point; energy_deposit and path_length are summed over
+// all its steps there, including those that deposit nothing. A placement in
+// which the track deposits nothing gives no hit, as in ScoringSD. A track
+// that leaves a placement and comes back merges into the same hit.
+//
+// A placement is the full touchable path, the volume and copy number at
+// every level, not geometry_node_id: placements may share an id (only a
+// warning unless strict_node_ids), and must still not share a hit. The
+// volume pointers never reach the output: hits are written in the order of
+// their first step, which is as reproducible as the stepping itself.
+//
+// Geant4 builds one sensitive detector per worker thread, so the open hits
+// are members, not thread_local.
+class MergedScoringSD : public G4VSensitiveDetector {
+ public:
+  MergedScoringSD(G4String const& name, SensitiveVolumeIds const* sensitive)
+      : G4VSensitiveDetector(name), sensitive_{sensitive} {}
+
+  void Initialize(G4HCofThisEvent*) override { clear(); }
+
+  G4bool ProcessHits(G4Step* step, G4TouchableHistory*) override {
+    auto const* touchable = step->GetPreStepPoint()->GetTouchable();
+    // Reuse key_'s storage, so that a step in an open placement allocates
+    // nothing. The world, at depth GetHistoryDepth(), is the same for all.
+    key_.track_id = step->GetTrack()->GetTrackID();
+    key_.path.clear();
+    for (G4int depth = 0; depth < touchable->GetHistoryDepth(); ++depth) {
+      key_.path.emplace_back(touchable->GetVolume(depth),
+                             touchable->GetCopyNumber(depth));
+    }
+
+    auto const [it, inserted] = index_.try_emplace(key_, open_.size());
+    if (inserted) {
+      open_.push_back({.hit = make_base_hit(step, *sensitive_)});
+    }
+    auto& open = open_[it->second];
+    open.edep += step->GetTotalEnergyDeposit();
+    open.path += step->GetStepLength();
+    return true;
+  }
+
+  void EndOfEvent(G4HCofThisEvent*) override {
+    for (auto& open : open_) {
+      if (open.edep <= 0) {
+        continue;
+      }
+      SHiP::view::set_energy_deposit(open.hit,
+                                     SHiP::aegir::clhep::energy(open.edep));
+      SHiP::view::set_path_length(open.hit,
+                                  SHiP::aegir::clhep::length(open.path));
+      tl_hits.push_back(open.hit);
+    }
+    clear();
+  }
+
+  // Also called by Geant4 when an event is aborted.
+  void clear() override {
+    index_.clear();
+    open_.clear();
+  }
+
+ private:
+  struct Placement {
+    int track_id = 0;
+    std::vector<std::pair<G4VPhysicalVolume const*, G4int>> path;
+
+    bool operator==(Placement const&) const = default;
+  };
+
+  struct PlacementHash {
+    std::size_t operator()(Placement const& p) const noexcept {
+      auto h = std::hash<int>{}(p.track_id);
+      auto const combine = [&h](std::size_t v) {
+        h ^= v + 0x9e3779b97f4a7c15U + (h << 6U) + (h >> 2U);
+      };
+      for (auto const& [volume, copy] : p.path) {
+        combine(std::hash<G4VPhysicalVolume const*>{}(volume));
+        combine(std::hash<G4int>{}(copy));
+      }
+      return h;
+    }
+  };
+
+  struct OpenHit {
+    SimHit hit;       // from the first step in the placement
+    double edep = 0;  // Geant4 internal units, summed
+    double path = 0;  // Geant4 internal units, summed
+  };
+
+  SensitiveVolumeIds const* sensitive_;
+  Placement key_;
+  std::unordered_map<Placement, std::size_t, PlacementHash> index_;
+  std::vector<OpenHit> open_;  // in the order of their first step
 };
 
 // Records a SimHit when a track first enters the volume, regardless of

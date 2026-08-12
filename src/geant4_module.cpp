@@ -811,6 +811,17 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
 
   auto const seed = SHiP::aegir::resolve_seed(config, "geant4");
 
+  SDMode sd_mode = SDMode::scoring;
+  if (sd_mode_str == "crossing") {
+    sd_mode = SDMode::crossing;
+  } else if (sd_mode_str == "merged") {
+    sd_mode = SDMode::merged;
+  } else if (sd_mode_str != "scoring") {
+    throw std::invalid_argument(
+        "geant4_module: unknown sd_mode '" + sd_mode_str +
+        "' (expected 'scoring', 'merged' or 'crossing')");
+  }
+
   auto const keep_particles =
       config.get<std::string>("keep_particles", std::string{"all"});
   if (keep_particles != "all" && keep_particles != "hit_ancestry") {
@@ -827,7 +838,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
       .verbosity = config.get<int>("verbosity", 0),
       .concurrency = config.get<int>("concurrency", int{active_parallelism}),
       .seed = seed,
-      .sd_mode = sd_mode_str == "crossing" ? SDMode::crossing : SDMode::scoring,
+      .sd_mode = sd_mode,
       .ke_threshold = ke_threshold,
       .energy_cut = config.get<bool>("energy_cut", false),
       .energy_cut_threshold = SHiP::aegir::get_quantity(

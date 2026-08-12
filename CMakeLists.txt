@@ -327,6 +327,14 @@ add_test(
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/scoring_planes.sh
 )
 
+# Merged hits: sd_mode 'merged' writes one hit per track and placement, with
+# the summed deposit of the steps sd_mode 'scoring' writes one hit each for,
+# and an unknown sd_mode stops the job.
+add_test(
+    NAME merged_hits
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/merged_hits.sh
+)
+
 # Plane particles: the replay record of a recording scoring plane holds each
 # recorded track once with status 1, and its full ancestry as history, built
 # here from a hand-made event without Geant4.

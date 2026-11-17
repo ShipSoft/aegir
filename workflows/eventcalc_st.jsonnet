@@ -18,9 +18,11 @@ local lib = import 'lib.libsonnet';
 {
   stage: lib.stage,
   driver: lib.driver(std.parseInt(std.extVar('events'))),
-  sources: {
+  resources: {
     field: lib.null_field,
     geometry: lib.geomodel_geometry,
+  },
+  sources: {
     eventcalc: lib.eventcalc {
       file: std.extVar('infile'),
       offset_z: 730.0,  // mm, target centre in the shipgeometry 0.3.0 frame

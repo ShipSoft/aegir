@@ -319,6 +319,14 @@ add_test(
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gdml_geometry.sh
 )
 
+# Sensitive volumes: an entry that labels no volume (its pattern matches none,
+# or an earlier entry takes all its volumes) must fail with a clear error, and
+# a list whose every entry labels a volume must still run.
+add_test(
+    NAME sensitive_volumes_unmatched
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/sensitive_volumes_unmatched.sh
+)
+
 # Generator stage: the generator products carry the job's stage, including a
 # `phlex --stage` override. stage_probe is a test-only plugin (not installed)
 # that requires them from a given stage.

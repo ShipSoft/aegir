@@ -151,7 +151,7 @@ phlex -j 1 -c <(jsonnet --ext-str events=1020 --tla-code ecut=5 \
 Particles reaching the plane behind the hadron absorber above the cut, from
 batch runs of `fixed_target_production.jsonnet` with the same Pythia seeds
 for every mode: 2 000 000 events per mode with a 0.5 GeV cut, and
-1 000 000 (980 000 for `none`) with a 5 GeV cut. In brackets is the
+1 000 000 with a 5 GeV cut. In brackets is the
 difference from `full`, with its uncertainty taken from the spread between
 seeds.
 
@@ -162,8 +162,8 @@ seeds.
 | | muons | 3 000 | 3 021 (+0.7 ± 2.4%) | 2 918 (−2.7 ± 2.3%) |
 | | protons | 672 | 676 (+0.6 ± 5.2%) | 655 (−2.5 ± 5.1%) |
 | | charged pions | 391 | 437 (+12 ± 7%) | 386 (−1.3 ± 7.5%) |
-| 5 GeV | neutrinos | 717 | | 705 (+0.0 ± 4.5%) |
-| | muons | 558 | | 528 (−3.8 ± 5.1%) |
+| 5 GeV | neutrinos | 717 | | 717 (+0.0 ± 4.4%) |
+| | muons | 558 | | 541 (−3.0 ± 5.1%) |
 
 All agree within the statistical uncertainty, except charged pions with
 `no_pre_equilibrium`: 12 ± 7% more frequent, a difference of 1.7 standard

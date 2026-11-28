@@ -204,6 +204,7 @@ mkdir -p coverage/html \
 [feature.bench.dependencies]
 hyperfine = "*"
 linux-perf = "*"
+matplotlib-base = "*"
 
 # Benchmarks and profiling. The commands live in scripts/bench.sh and
 # scripts/profile.sh; environment variables override their defaults, e.g.

@@ -158,8 +158,10 @@ its uncertainty taken from the spread between seeds.
 | protons | 672 | 676 | +0.6 ± 5.2% |
 | charged pions | 391 | 437 | +12 ± 7% |
 
-All agree within the statistical uncertainty, and so do their momentum
-spectra. The rarer species (kaons, K⁰L, photons) agree within 2 standard
+Neutrinos, neutrons, muons and protons agree within the statistical
+uncertainty. Charged pions are 12 ± 7% more frequent with `false`, a
+difference of 1.7 standard deviations. The momentum spectra of all five
+agree. The rarer species (kaons, K⁰L, photons) agree within 2 standard
 deviations. Higher energy cuts have not been compared.
 
 ## Geant4: single-threaded vs multi-threaded (historical)

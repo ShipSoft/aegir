@@ -173,7 +173,7 @@
   // (default 4, or the phlex thread count if lower). Override by merging, e.g.
   //   lib.full_output(f, h) { cluster_size_mib: 16, fill_contexts: 8 }
   //
-  // Pass `events`, the same total given to lib.driver, so the file_summary
+  // Pass `events`, the same total given to lib.driver, so the provenance record
   // records how many events were requested and readers can tell a complete
   // file from one whose job stopped early. Without it the summary stores null.
   mc_only_output(rntuple_file, histo_file, events=null):: {
@@ -193,7 +193,7 @@
   },
 
   // The job's event total, given once: the driver and the output's
-  // file_summary n_events_requested both come from it, so they can't drift.
+  // provenance n_events_requested both come from it, so they cannot drift.
   //   local job = lib.events(N);
   //   { driver: job.driver, modules: { output: job.full_output(f, h) } }
   events(n):: {
@@ -201,4 +201,14 @@
     full_output(rntuple_file, histo_file):: $.full_output(rntuple_file, histo_file, n),
     mc_only_output(rntuple_file, histo_file):: $.mc_only_output(rntuple_file, histo_file, n),
   },
+
+  // The workflow with its whole configuration recorded in the output's
+  // provenance (the `config` of its "provenance" record, as JSON), together
+  // with the seeds it sets. `output` names the sim_output_module. Seeds a module
+  // draws at random because none is configured are not recorded.
+  //   lib.with_run_info({ driver: ..., sources: ..., modules: { output: ... } })
+  with_run_info(workflow, output='output')::
+    workflow + {
+      modules+: { [output]+: { run_info: std.manifestJsonMinified(workflow) } },
+    },
 }

@@ -28,22 +28,25 @@
 #include <SHiP/SimHit.hpp>
 #include <SHiP/SimParticle.hpp>
 #include <SHiP/SimResult.hpp>
+#include <SHiP/io/Provenance.hpp>
 #include <algorithm>
 #include <atomic>
 #include <boost/json.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "TH1D.h"
-#include "TObjString.h"
 #include "hepmc_status.hpp"
 #include "math_utils.hpp"
 #include "phlex/core/product_selector.hpp"
@@ -159,33 +162,96 @@ std::shared_ptr<HistD> make_hist(int nbins, double low, double high) {
                                  std::make_pair(low, high));
 }
 
-// Per-file bookkeeping written as a JSON "file_summary" object next to the
-// "events" RNTuple, so downstream stages can read the event counts without
-// knowing which mode produced the file. Shared by both RNTuple writers.
-class FileSummary {
+// Logs an error from a noexcept context (destructors, end-of-job file
+// writes): a failure inside the logger must not escape, so it falls back to
+// a fixed message on stderr.
+template <typename... Args>
+void log_error(spdlog::format_string_t<Args...> fmt, Args&&... args) noexcept {
+  try {
+    spdlog::error(fmt, std::forward<Args>(args)...);
+  } catch (...) {
+    (void)std::fputs("sim_output_module: logging an error failed\n", stderr);
+  }
+}
+
+// What the workflow tells the output module about the job, for its provenance
+// record. phlex gives a module only its own configuration block, so anything
+// from the rest of the job reaches it through here.
+struct ProvenanceConfig {
+  // The event total the driver was given; n_events_processed falling short
+  // of it marks a file whose job stopped early.
+  std::optional<std::uint64_t> n_requested;
+  // Protons on target the job corresponds to, for PoT-normalised samples.
+  std::optional<double> pot;
+  // The whole job configuration as JSON (lib.with_run_info).
+  std::string run_info;
+  // Files the job depends on, by role (e.g. geometry, field_map); their
+  // content is hashed when the record is written.
+  std::map<std::string, std::string> external_files;
+  // Files the job read events from.
+  std::vector<std::string> input_files;
+};
+
+// Seeds the configuration sets: every `seed` or `*_seed` integer of a source
+// or module block, keyed by block name ("pythia8", "geant4", ...), or by
+// "<block>.<key>" for a `*_seed`. A seed drawn at random because none was
+// configured is not in the configuration, so it is not recorded; set seeds
+// explicitly for jobs that must be reproducible.
+std::map<std::string, std::uint64_t> configured_seeds(
+    std::string const& run_info) {
+  std::map<std::string, std::uint64_t> seeds;
+  if (run_info.empty()) {
+    return seeds;
+  }
+  auto const job = boost::json::parse(run_info);
+  if (!job.is_object()) {
+    return seeds;
+  }
+  for (auto const& group : job.as_object()) {
+    if (!group.value().is_object()) {
+      continue;
+    }
+    for (auto const& block : group.value().as_object()) {
+      if (!block.value().is_object()) {
+        continue;
+      }
+      for (auto const& member : block.value().as_object()) {
+        std::string_view const key = member.key();
+        bool const is_seed = key == "seed" || key.ends_with("_seed");
+        if (!is_seed ||
+            !(member.value().is_int64() || member.value().is_uint64())) {
+          continue;
+        }
+        std::string name{block.key()};
+        if (key != "seed") {
+          name += '.';
+          name += key;
+        }
+        seeds.emplace(std::move(name),
+                      member.value().to_number<std::uint64_t>());
+      }
+    }
+  }
+  return seeds;
+}
+
+// Per-file bookkeeping, written as the provenance record (SHiP::JobProvenance)
+// next to the "events" RNTuple once the dataset is committed. hadd keeps one
+// record per input, so readers sum the counts over records.
+class ProvenanceRecorder {
  public:
-  // n_requested is the event total the job was configured to run, if the
-  // workflow passed it on; n_events_processed falling short of it marks a
-  // file whose job stopped early.
-  FileSummary(std::string filename, std::string mode, bool filter_empty,
-              std::optional<std::uint64_t> n_requested)
-      : filename_{std::move(filename)},
-        mode_{std::move(mode)},
-        filter_empty_{filter_empty},
-        n_requested_{n_requested} {}
+  ProvenanceRecorder(std::string filename, ProvenanceConfig config)
+      : filename_{std::move(filename)}, config_{std::move(config)} {}
 
   // Every event that reached the writer, before filter_empty drops any.
   void count_processed() {
     total_processed_.fetch_add(1, std::memory_order_relaxed);
   }
 
-  void count_written(std::uint64_t event_number) {
-    auto const number = static_cast<std::int64_t>(event_number);
-    auto seen = max_event_number_.load(std::memory_order_relaxed);
-    while (number > seen && !max_event_number_.compare_exchange_weak(
-                                seen, number, std::memory_order_relaxed)) {
-    }
+  void count_written(double weight) {
     total_written_.fetch_add(1, std::memory_order_relaxed);
+    sum_weights_.fetch_add(weight, std::memory_order_relaxed);
+    sum_weights2_.fetch_add(weight * weight, std::memory_order_relaxed);
   }
 
   void mark_write_failed() {
@@ -198,49 +264,40 @@ class FileSummary {
       return;
     }
     try {
-      boost::json::object const summary{
-          {"schema_version", 1},
-          {"producer", "aegir"},
-          {"mode", mode_},
-          {"filter_empty", filter_empty_},
-          {"n_events_requested", n_requested_
-                                     ? boost::json::value(*n_requested_)
-                                     : boost::json::value(nullptr)},
-          {"n_events_processed", total_processed_.load()},
-          {"n_events_written", total_written_.load()},
-          // null when nothing was written, like n_events_requested's
-          // "unknown", rather than a -1 readers would have to special-case.
-          {"max_event_number_saved",
-           total_written_.load() > 0
-               ? boost::json::value(max_event_number_.load())
-               : boost::json::value(nullptr)},
-      };
-
-      auto file = RFile::Update(filename_);
-      TObjString const json{boost::json::serialize(summary).c_str()};
-      file->Put("file_summary", json);
-      file->Close();
-      spdlog::info("sim_output_module: wrote file_summary to '{}'", filename_);
-    } catch (std::exception const& e) {
-      try {
-        spdlog::error(
-            "sim_output_module: failed to write file_summary to '{}': {}",
-            filename_, e.what());
-      } catch (...) {
+      auto job = SHiP::io::make_job_provenance("aegir");
+      job.versions.emplace("aegir", AEGIR_VERSION);
+      job.config = config_.run_info;
+      job.seeds = configured_seeds(config_.run_info);
+      job.input_files = config_.input_files;
+      job.external_files = config_.external_files;
+      for (auto const& [role, path] : config_.external_files) {
+        job.external_md5.emplace(role, SHiP::io::file_md5(path));
       }
+      job.n_events_requested = config_.n_requested;
+      job.n_events_processed = total_processed_.load();
+      job.n_events_written = total_written_.load();
+      job.pot = config_.pot;
+      job.sum_weights = sum_weights_.load();
+      job.sum_weights2 = sum_weights2_.load();
+
+      SHiP::io::write_provenance(filename_, job, {});
+      spdlog::info("sim_output_module: wrote provenance to '{}'", filename_);
+    } catch (std::exception const& e) {
+      log_error("sim_output_module: failed to write provenance to '{}': {}",
+                filename_, e.what());
     }
   }
 
  private:
   std::string filename_;
-  std::string mode_;
-  bool filter_empty_;
-  std::optional<std::uint64_t> n_requested_;
+  ProvenanceConfig config_;
   std::atomic<std::uint64_t> total_processed_{0};
   std::atomic<std::uint64_t> total_written_{0};
-  std::atomic<std::int64_t> max_event_number_{-1};
+  std::atomic<double> sum_weights_{0.0};
+  std::atomic<double> sum_weights2_{0.0};
   std::atomic<bool> write_failed_{false};
 };
+
 // The plane-hit PDG histogram covers |PDG| < 6000, which takes in the
 // hyperons and the charm and beauty baryons. Nuclei and ions (10LZZZAAAI) are
 // far outside that, so it fills them into one extra bin on each side, at
@@ -254,21 +311,18 @@ double pdg_bin(std::int32_t pdg) {
   return pdg;
 }
 
-// Flushes, commits and closes the RNTuple, then adds the file_summary. A
+// Flushes, commits and closes the RNTuple, then adds the provenance. A
 // failure in any step leaves the file without a summary. RNTuple's own
 // destructors would only log these failures, so each step is run here first.
 void finish_file(std::optional<FillStatePool>& pool,
                  std::unique_ptr<RNTupleParallelWriter>& writer,
-                 FileSummary& summary) noexcept {
+                 ProvenanceRecorder& summary) noexcept {
   auto const attempt = [&summary](auto&& step) {
     try {
       step();
     } catch (std::exception const& e) {
       summary.mark_write_failed();
-      try {
-        spdlog::error("sim_output_module: closing output failed: {}", e.what());
-      } catch (...) {
-      }
+      log_error("sim_output_module: closing output failed: {}", e.what());
     } catch (...) {
       summary.mark_write_failed();
     }
@@ -287,9 +341,8 @@ void finish_file(std::optional<FillStatePool>& pool,
 class MCRNTupleWriter {
  public:
   MCRNTupleWriter(std::string filename, std::size_t cluster_mib,
-                  std::size_t n_contexts,
-                  std::optional<std::uint64_t> n_requested)
-      : summary_{filename, "mc_only", false, n_requested} {
+                  std::size_t n_contexts, ProvenanceConfig provenance)
+      : summary_{filename, std::move(provenance)} {
     auto model = RNTupleModel::CreateBare();
     // The phlex event number: the multi-threaded writer stores events in the
     // order they finish, so entry order says nothing about which event it is.
@@ -332,7 +385,7 @@ class MCRNTupleWriter {
       summary_.mark_write_failed();
       throw;
     }
-    summary_.count_written(event_number);
+    summary_.count_written(header.weight);
   }
 
  private:
@@ -341,7 +394,7 @@ class MCRNTupleWriter {
   // is called"); the destructor resets it first, then commits explicitly.
   std::unique_ptr<RNTupleParallelWriter> writer_;
   std::optional<FillStatePool> pool_;
-  FileSummary summary_;
+  ProvenanceRecorder summary_;
 };
 
 // RNTuple writer for full simulation output (MC + G4 hits)
@@ -349,9 +402,8 @@ class SimRNTupleWriter {
  public:
   SimRNTupleWriter(std::string filename, bool filter_empty,
                    std::size_t cluster_mib, std::size_t n_contexts,
-                   std::optional<std::uint64_t> n_requested)
-      : filter_empty_{filter_empty},
-        summary_{filename, "full", filter_empty, n_requested} {
+                   ProvenanceConfig provenance)
+      : filter_empty_{filter_empty}, summary_{filename, std::move(provenance)} {
     auto model = RNTupleModel::CreateBare();
     model->MakeField<std::uint64_t>("event_number");
     model->MakeField<SHiP::EventHeader>("event_header");
@@ -415,7 +467,7 @@ class SimRNTupleWriter {
       summary_.mark_write_failed();
       throw;
     }
-    summary_.count_written(event_number);
+    summary_.count_written(header.weight);
   }
 
  private:
@@ -425,7 +477,7 @@ class SimRNTupleWriter {
   // is called"); the destructor resets it first, then commits explicitly.
   std::unique_ptr<RNTupleParallelWriter> writer_;
   std::optional<FillStatePool> pool_;
-  FileSummary summary_;
+  ProvenanceRecorder summary_;
 };
 
 // Validation histograms for MC particles (thread-safe via per-thread
@@ -717,19 +769,24 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
         "sim_output_module: cluster_size_mib and fill_contexts must be "
         "positive");
   }
-  // The driver's event total, recorded in the file_summary so readers can
-  // tell a complete file from one whose job stopped early. phlex gives a
-  // module only its own block, so the workflow passes the total on here.
-  // std::optional<std::uint64_t> n_requested;
-  // if (auto const n = config.get_if_present<int>("n_events_requested")) {
-  //  if (*n < 0) {
-  //    throw std::runtime_error(
-  //        "sim_output_module: n_events_requested must be positive");
-  //  }
-  //  n_requested = static_cast<std::uint64_t>(*n);
-  //}
-  auto const n_requested =
-      config.get_if_present<std::uint64_t>("n_events_requested");
+  // What goes into the provenance record beyond the counts. phlex gives a
+  // module only its own block, so the workflow passes these on: the driver's
+  // event total (n_events_requested, see lib.events), the whole job
+  // configuration (run_info, see lib.with_run_info), the PoT a PoT-normalised
+  // sample corresponds to, the files the job depends on by role
+  // (external_files, hashed when the record is written), and the files it read
+  // events from (input_files).
+  ProvenanceConfig provenance{
+      .n_requested = config.get_if_present<std::uint64_t>("n_events_requested"),
+      .pot = config.get_if_present<double>("pot"),
+      .run_info = config.get<std::string>("run_info", std::string{}),
+      .external_files =
+          config.get<std::map<std::string, std::string>>("external_files", {}),
+      .input_files = config.get<std::vector<std::string>>("input_files", {}),
+  };
+  if (provenance.pot && !(*provenance.pot > 0.0)) {
+    throw std::runtime_error("sim_output_module: pot must be positive");
+  }
 
   if (mode == "noop") {
     auto const noop = m.make<MCNoop>();
@@ -747,7 +804,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
   } else if (mode == "mc_only") {
     auto const writer = m.make<MCRNTupleWriter>(
         rntuple_file, static_cast<std::size_t>(cluster_mib),
-        static_cast<std::size_t>(n_contexts), n_requested);
+        static_cast<std::size_t>(n_contexts), std::move(provenance));
     // Unlimited on purpose: excess write() calls block on the pool lease,
     // which throttles the framework when the writer is the bottleneck. phlex
     // has no in-flight-event limit, so a concurrency-limited node would let
@@ -771,7 +828,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
 
     auto const writer = m.make<SimRNTupleWriter>(
         rntuple_file, filter_empty, static_cast<std::size_t>(cluster_mib),
-        static_cast<std::size_t>(n_contexts), n_requested);
+        static_cast<std::size_t>(n_contexts), std::move(provenance));
     // Unlimited on purpose: excess write() calls block on the pool lease,
     // which throttles the framework when the writer is the bottleneck. phlex
     // has no in-flight-event limit, so a concurrency-limited node would let

@@ -21,7 +21,8 @@
 //   pre_equilibrium  false skips the pre-equilibrium stage of nuclear
 //           de-excitation, which FairShip simulates. 1.5 to 2 times as fast;
 //           with ecut 0.5 the yields at the plane agree within the
-//           statistical uncertainty, see docs/benchmarks.md (default true)
+//           statistical uncertainty, except 12 ± 7% more charged pions,
+//           see docs/benchmarks.md (default true)
 //   events  number of proton interactions
 //
 // Needs the GeoModel geometry DB (pixi run build_geometry, see README).

@@ -97,12 +97,17 @@ aegir_add_plugin(
     sim_output_module
     LIBS
         SHiP::DataModel
+        SHiP::DataModelIO
         ROOT::Hist
         ROOT::RIO
         ROOT::ROOTHistUtil
         ROOT::ROOTNTuple
         spdlog::spdlog
         Boost::json
+)
+target_compile_definitions(
+    sim_output_module
+    PRIVATE AEGIR_VERSION="${PROJECT_VERSION}"
 )
 
 aegir_add_plugin(
@@ -291,8 +296,8 @@ add_test(
 # File summary: the event counts written next to the RNTuple, for complete,
 # filtered and early-stopping jobs.
 add_test(
-    NAME file_summary
-    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/file_summary.sh
+    NAME provenance
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.sh
 )
 
 # Field deflection: a generated 0.5 T map goes through field_map_provider and

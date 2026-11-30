@@ -8,6 +8,17 @@ platforms = ["linux-64", "linux-aarch64"]
 preview = ["pixi-build"]
 requires-pixi = ">=0.68"
 
+# Compiler pins for packages that pixi builds from source, i.e. the sibling
+# checkouts in the opt-in `dev` environment. Without them the pixi-build-cmake
+# backend takes the newest GCC on conda-forge, while cxx-compiler here still
+# gives GCC 15. Libraries built with GCC 16 then reference libstdc++ symbols
+# (GLIBCXX_3.4.35 and later) that a GCC 15 link can't resolve. These mirror
+# global-variants.yaml in ship-conda-recipes; move them together when
+# conda-forge switches to GCC 16.
+[workspace.build-variants]
+c_compiler_version = ["15"]
+cxx_compiler_version = ["15"]
+
 [dependencies]
 # SHiP/HEP packages (prefix.dev/ship-experiment/stable + conda-forge). NB: the three co-developed
 # packages (shipdatamodel/shipgeometry/shipgeometryservice) are declared in

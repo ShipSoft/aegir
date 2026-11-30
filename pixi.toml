@@ -8,23 +8,35 @@ platforms = ["linux-64", "linux-aarch64"]
 preview = ["pixi-build"]
 requires-pixi = ">=0.68"
 
+# Compiler pins for packages that pixi builds from source, i.e. the sibling
+# checkouts in the opt-in `dev` environment. Without them the pixi-build-cmake
+# backend takes the newest GCC on conda-forge, while cxx-compiler here still
+# gives GCC 15. Libraries built with GCC 16 then reference libstdc++ symbols
+# (GLIBCXX_3.4.35 and later) that a GCC 15 link can't resolve. These mirror
+# global-variants.yaml in ship-conda-recipes; move them together when
+# conda-forge switches to GCC 16.
+[workspace.build-variants]
+c_compiler_version = ["15"]
+cxx_compiler_version = ["15"]
+
 [dependencies]
 # SHiP/HEP packages (prefix.dev/ship-experiment/stable + conda-forge). NB: the three co-developed
 # packages (shipdatamodel/shipgeometry/shipgeometryservice) are declared in
 # [feature.released] just below — not here — so the opt-in `dev` environment can
 # override them with sibling source builds without these channel specs in scope.
-# >=0.5: readFieldMapPlacements, used by field_map_provider for placement
-# manifests (0.4 brought the SHiP namespace, SHiP/FieldService/ headers and
-# SHiP::FieldService* targets).
+# >=0.6: magnet translations are SHiP::Length quantities. 0.5 added
+# readFieldMapPlacements, used by field_map_provider for placement manifests;
+# 0.4 brought the SHiP namespace, SHiP/FieldService/ headers and
+# SHiP::FieldService* targets.
 # The SHiP packages below are capped at the next minor, which may break
 # the API while they are 0.x; keep each cap in step with the find_package range
 # in CMakeLists.txt.
-field-service-core = ">=0.5,<0.6"
-field-service-g4 = ">=0.5,<0.6"
+field-service-core = ">=0.6,<0.7"
+field-service-g4 = ">=0.6,<0.7"
 # Field-map file I/O (SHiP::FieldServiceMapIO), used by field_map_provider.
-field-service-mapio = ">=0.5,<0.6"
+field-service-mapio = ">=0.6,<0.7"
 # generate_constant_fieldmap, used by the field_deflection test.
-field-service-tools = ">=0.5,<0.6"
+field-service-tools = ">=0.6,<0.7"
 # The SHiP muon shield and spectrometer maps with their placements.json, read by
 # workflows/gun_st_field.jsonnet.
 ship-field-maps = ">=0.1"
@@ -61,12 +73,16 @@ cxx-compiler = "*"
 # drift from them. clang-tools provides clang-tidy but does not depend on the
 # clang package that ships clang's own builtin headers (stddef.h and friends),
 # and without those every translation unit fails to parse.
-# Both carry the >=19 floor that .clang-tidy's ExcludeHeaderFilterRegex needs,
-# and they have to resolve to the same major: clang-tidy looks for its builtin
-# headers under lib/clang/<major>/include, which is what the clang package
-# supplies. Both come from the same llvm feedstock, so conda keeps them in step.
-clang = ">=19"
-clang-tools = ">=19"
+# Both carry a >=20 floor: .clang-tidy's ExcludeHeaderFilterRegex needs 19,
+# and the clang-tidy-diff task's -only-check-in-db needs 20. They have to
+# resolve to the same major: clang-tidy looks for its builtin headers under
+# lib/clang/<major>/include, which is what the clang package supplies.
+# Nothing in the package metadata enforces this. Both are built by the same
+# feedstock and published together, so the solver picks the same major for
+# each unless another dependency caps one of them. Check the pixi.lock diff
+# for a split when relocking.
+clang = ">=20"
+clang-tools = ">=20"
 
 # The three co-developed SHiP packages as their released conda builds
 # (prefix.dev/ship-experiment/stable). Held in a feature the default/bench/lint environments pull
@@ -109,7 +125,7 @@ smoke = { cmd = "scripts/smoke.sh", depends-on = ["build"] }
 ci-physics-smoke = { cmd = "bash -c 'phlex -c <(jsonnet workflows/gun_st_nofield_smoke.jsonnet)'", depends-on = ["build"] }
 ci-extract-metrics = "ship-metrics-extract . -o metrics-physics-smoke.json --pretty --config ci/metrics_config.yaml"
 ci-render-plots = "ship-metrics-render gun_st_nofield_smoke_validation.root --output-dir plots/physics-smoke --job physics-smoke --config default"
-clean = "rm -rf build"
+clean = "rm -rf build build-coverage coverage"
 
 # Static analysis. `clang-tidy` reports the whole tree, the same run CI does on
 # a push. -source-filter is a Python regex (run-clang-tidy is a Python script),
@@ -146,6 +162,55 @@ git diff --unified=0 --diff-filter=d origin/main -- '*.cpp' '*.hpp' '*.cxx' '*.h
       -quiet -only-check-in-db -extra-arg=-isystem$CONDA_PREFIX/include \
       < build/clang-tidy-diff.patch
 ''', depends-on = ["build"] }
+
+# Test coverage: an instrumented Debug build in build-coverage/ (activate.sh
+# loads its plugins via AEGIR_BUILD_DIR, see activate-coverage.sh), the ctest suite and
+# the smoke run on it, then a gcovr report in coverage/. `pixi run -e coverage
+# coverage-report` does all of it; CI uploads coverage/coverage.xml to Codecov.
+# -fprofile-update=atomic: phlex calls the plugins from several TBB threads,
+# and plain counters lose increments when they race.
+[feature.coverage.dependencies]
+gcovr = ">=8"
+
+[feature.coverage.activation]
+scripts = ["activate-coverage.sh"]
+
+[feature.coverage.tasks]
+coverage-configure = { cmd = """
+cmake -S . -B build-coverage -G Ninja \
+    -DCMAKE_BUILD_TYPE=Debug \
+    -DCMAKE_CXX_FLAGS="--coverage -fprofile-update=atomic" \
+    -DCMAKE_EXE_LINKER_FLAGS=--coverage \
+    -DCMAKE_SHARED_LINKER_FLAGS=--coverage \
+    -DCMAKE_MODULE_LINKER_FLAGS=--coverage \
+    -DCMAKE_INSTALL_PREFIX=$CONDA_PREFIX \
+    -DCMAKE_INSTALL_LIBDIR=lib \
+    -DCMAKE_PREFIX_PATH=$CONDA_PREFIX \
+""" }
+coverage-build = { cmd = "cmake --build build-coverage -j", depends-on = ["coverage-configure"] }
+# Counters from an earlier run are removed first so each report covers one run.
+coverage-test = { cmd = """
+find build-coverage -name '*.gcda' -delete \
+  && ctest --test-dir build-coverage --output-on-failure \
+  && scripts/smoke.sh
+""", depends-on = ["coverage-build"] }
+# Only aegir's own sources count: src/ (not tests/, ROOT dictionaries or
+# anything under the pixi env). Throw and unreachable branches are left out;
+# with exceptions on, GCC adds one per call that can throw.
+coverage-report = { cmd = """
+mkdir -p coverage/html \
+  && gcovr --root . --object-directory build-coverage \
+    --gcov-executable gcov \
+    --filter 'src/' \
+    --exclude-throw-branches --exclude-unreachable-branches \
+    -j $(nproc) \
+    --cobertura coverage/coverage.xml \
+    --json-summary-pretty --json-summary coverage/summary.json \
+    --markdown-summary coverage/summary.md \
+    --html-details coverage/html/index.html \
+    --print-summary \
+    build-coverage
+""", depends-on = ["coverage-test"] }
 
 [feature.bench.dependencies]
 hyperfine = "*"
@@ -215,5 +280,6 @@ sed -i 's#"$PREK" hook-impl#pixi run -e lint prek hook-impl#' "$hooks/commit-msg
 [environments]
 default = { features = ["released"], solve-group = "default" }
 bench = { features = ["bench", "released"], solve-group = "default" }
+coverage = { features = ["coverage", "released"], solve-group = "default" }
 lint = { features = ["lint", "released"], solve-group = "lint" }
 # dev = { features = ["dev"] }  # multi-package dev, see block above

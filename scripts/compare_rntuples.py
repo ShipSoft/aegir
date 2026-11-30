@@ -13,7 +13,9 @@ holds everything written for one event (generator particles and, in full
 output, the Geant4 result), so both an event paired with another event's
 content and the same events written under different event numbers show up
 as differences. Other RNTuples have no event number and are compared as
-sorted lists of entries. Exits non-zero on any mismatch.
+sorted lists of entries. The provenance RNTuples are skipped: they describe the
+job (its UUID, start time, host), which differs between any two runs. Exits
+non-zero on any mismatch.
 """
 
 import os
@@ -21,6 +23,9 @@ import sys
 from collections import Counter
 
 import ROOT
+
+# Written by data-model's SHiP::io::write_provenance; see the module docstring.
+PROVENANCE = {"provenance", "provenance_ancestors"}
 
 # One hash per entry, computed in C++: going through Python, or through
 # RNTupleReader::Show's JSON, takes minutes for Geant4 output. aegir's own
@@ -156,7 +161,7 @@ def entries(path):
     names = sorted(
         key.GetName()
         for key in file.GetListOfKeys()
-        if key.GetClassName() == "ROOT::RNTuple"
+        if key.GetClassName() == "ROOT::RNTuple" and key.GetName() not in PROVENANCE
     )
     file.Close()
     result = {}

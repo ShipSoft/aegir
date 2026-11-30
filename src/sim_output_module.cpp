@@ -29,15 +29,21 @@
 #include <SHiP/SimHit.hpp>
 #include <SHiP/SimParticle.hpp>
 #include <SHiP/SimResult.hpp>
+#include <SHiP/io/Provenance.hpp>
 #include <algorithm>
+#include <atomic>
+#include <boost/json.hpp>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -137,6 +143,17 @@ class FillStatePool {
 
   Lease acquire() { return Lease{*this}; }
 
+  // Flushes and drops every context. Destructing a context flushes it too,
+  // but ROOT only logs a failure there, so the writer flushes through here to
+  // see it. Call once all leases are back.
+  void close() {
+    std::unique_ptr<FillState> state;
+    while (states_.try_pop(state)) {
+      state->ctx->FlushCluster();
+      state.reset();
+    }
+  }
+
  private:
   tbb::concurrent_bounded_queue<std::unique_ptr<FillState>> states_;
 };
@@ -149,6 +166,142 @@ std::shared_ptr<HistD> make_hist(int nbins, double low, double high) {
   return std::make_shared<HistD>(static_cast<std::uint64_t>(nbins),
                                  std::make_pair(low, high));
 }
+
+// Logs an error from a noexcept context (destructors, end-of-job file
+// writes): a failure inside the logger must not escape, so it falls back to
+// a fixed message on stderr.
+template <typename... Args>
+void log_error(spdlog::format_string_t<Args...> fmt, Args&&... args) noexcept {
+  try {
+    spdlog::error(fmt, std::forward<Args>(args)...);
+  } catch (...) {
+    (void)std::fputs("sim_output_module: logging an error failed\n", stderr);
+  }
+}
+
+// What the workflow tells the output module about the job, for its provenance
+// record. phlex gives a module only its own configuration block, so anything
+// from the rest of the job reaches it through here.
+struct ProvenanceConfig {
+  // The event total the driver was given; n_events_processed falling short
+  // of it marks a file whose job stopped early.
+  std::optional<std::uint64_t> n_requested;
+  // Protons on target the job corresponds to, for PoT-normalised samples.
+  std::optional<double> pot;
+  // The whole job configuration as JSON (lib.with_run_info).
+  std::string run_info;
+  // Files the job depends on, by role (e.g. geometry, field_map); their
+  // content is hashed when the record is written.
+  std::map<std::string, std::string> external_files;
+  // Files the job read events from.
+  std::vector<std::string> input_files;
+};
+
+// Seeds the configuration sets: every `seed` or `*_seed` integer of a source
+// or module block, keyed by block name ("pythia8", "geant4", ...), or by
+// "<block>.<key>" for a `*_seed`. A seed drawn at random because none was
+// configured is not in the configuration, so it is not recorded; set seeds
+// explicitly for jobs that must be reproducible.
+std::map<std::string, std::uint64_t> configured_seeds(
+    std::string const& run_info) {
+  std::map<std::string, std::uint64_t> seeds;
+  if (run_info.empty()) {
+    return seeds;
+  }
+  auto const job = boost::json::parse(run_info);
+  if (!job.is_object()) {
+    return seeds;
+  }
+  for (auto const& group : job.as_object()) {
+    if (!group.value().is_object()) {
+      continue;
+    }
+    for (auto const& block : group.value().as_object()) {
+      if (!block.value().is_object()) {
+        continue;
+      }
+      for (auto const& member : block.value().as_object()) {
+        std::string_view const key = member.key();
+        bool const is_seed = key == "seed" || key.ends_with("_seed");
+        if (!is_seed ||
+            !(member.value().is_int64() || member.value().is_uint64())) {
+          continue;
+        }
+        std::string name{block.key()};
+        if (key != "seed") {
+          name += '.';
+          name += key;
+        }
+        seeds.emplace(std::move(name),
+                      member.value().to_number<std::uint64_t>());
+      }
+    }
+  }
+  return seeds;
+}
+
+// Per-file bookkeeping, written as the provenance record (SHiP::JobProvenance)
+// next to the "events" RNTuple once the dataset is committed. hadd keeps one
+// record per input, so readers sum the counts over records.
+class ProvenanceRecorder {
+ public:
+  ProvenanceRecorder(std::string filename, ProvenanceConfig config)
+      : filename_{std::move(filename)}, config_{std::move(config)} {}
+
+  // Every event that reached the writer, before filter_empty drops any.
+  void count_processed() {
+    total_processed_.fetch_add(1, std::memory_order_relaxed);
+  }
+
+  void count_written(double weight) {
+    total_written_.fetch_add(1, std::memory_order_relaxed);
+    sum_weights_.fetch_add(weight, std::memory_order_relaxed);
+    sum_weights2_.fetch_add(weight * weight, std::memory_order_relaxed);
+  }
+
+  void mark_write_failed() {
+    write_failed_.store(true, std::memory_order_relaxed);
+  }
+
+  // Call only after the RNTuple writer has committed and closed the file.
+  void write() const noexcept {
+    if (write_failed_.load(std::memory_order_relaxed)) {
+      return;
+    }
+    try {
+      auto job = SHiP::io::make_job_provenance("aegir");
+      job.versions.emplace("aegir", AEGIR_VERSION);
+      job.config = config_.run_info;
+      job.seeds = configured_seeds(config_.run_info);
+      job.input_files = config_.input_files;
+      job.external_files = config_.external_files;
+      for (auto const& [role, path] : config_.external_files) {
+        job.external_md5.emplace(role, SHiP::io::file_md5(path));
+      }
+      job.n_events_requested = config_.n_requested;
+      job.n_events_processed = total_processed_.load();
+      job.n_events_written = total_written_.load();
+      job.pot = config_.pot;
+      job.sum_weights = sum_weights_.load();
+      job.sum_weights2 = sum_weights2_.load();
+
+      SHiP::io::write_provenance(filename_, job, {});
+      spdlog::info("sim_output_module: wrote provenance to '{}'", filename_);
+    } catch (std::exception const& e) {
+      log_error("sim_output_module: failed to write provenance to '{}': {}",
+                filename_, e.what());
+    }
+  }
+
+ private:
+  std::string filename_;
+  ProvenanceConfig config_;
+  std::atomic<std::uint64_t> total_processed_{0};
+  std::atomic<std::uint64_t> total_written_{0};
+  std::atomic<double> sum_weights_{0.0};
+  std::atomic<double> sum_weights2_{0.0};
+  std::atomic<bool> write_failed_{false};
+};
 
 // The plane-hit PDG histogram covers |PDG| < 6000, which takes in the
 // hyperons and the charm and beauty baryons. Nuclei and ions (10LZZZAAAI) are
@@ -163,11 +316,38 @@ double pdg_bin(std::int32_t pdg) {
   return pdg;
 }
 
+// Flushes, commits and closes the RNTuple, then adds the provenance. A
+// failure in any step leaves the file without a summary. RNTuple's own
+// destructors would only log these failures, so each step is run here first.
+void finish_file(std::optional<FillStatePool>& pool,
+                 std::unique_ptr<RNTupleParallelWriter>& writer,
+                 ProvenanceRecorder& summary) noexcept {
+  auto const attempt = [&summary](auto&& step) {
+    try {
+      step();
+    } catch (std::exception const& e) {
+      summary.mark_write_failed();
+      log_error("sim_output_module: closing output failed: {}", e.what());
+    } catch (...) {
+      summary.mark_write_failed();
+    }
+  };
+
+  attempt([&pool] { pool->close(); });
+  // Unconditional: contexts must not outlive the writer, even after a failed
+  // flush, and all must be gone before CommitDataset().
+  pool.reset();
+  attempt([&writer] { writer->CommitDataset(); });
+  writer.reset();
+  summary.write();
+}
+
 // RNTuple writer for MC particles only (used when no G4 simulation)
 class MCRNTupleWriter {
  public:
   MCRNTupleWriter(std::string filename, std::size_t cluster_mib,
-                  std::size_t n_contexts) {
+                  std::size_t n_contexts, ProvenanceConfig provenance)
+      : summary_{filename, std::move(provenance)} {
     auto model = RNTupleModel::CreateBare();
     // The phlex event number: the multi-threaded writer stores events in the
     // order they finish, so entry order says nothing about which event it is.
@@ -187,8 +367,12 @@ class MCRNTupleWriter {
         filename, n_contexts, cluster_mib);
   }
 
+  ~MCRNTupleWriter() { finish_file(pool_, writer_, summary_); }
+
   void write(phlex::handle<std::vector<SHiP::MCParticle>> particles,
              SHiP::EventHeader const& header) {
+    // mc_only never filters, so every event processed is also written.
+    summary_.count_processed();
     std::uint64_t event_number = particles.data_cell_index().number();
     auto const lease = pool_->acquire();
     auto& state = *lease;
@@ -200,23 +384,31 @@ class MCRNTupleWriter {
     state.entry->BindRawPtr(
         state.mc_particles,
         const_cast<std::vector<SHiP::MCParticle>*>(&*particles));
-    state.ctx->Fill(*state.entry);
+    try {
+      state.ctx->Fill(*state.entry);
+    } catch (...) {
+      summary_.mark_write_failed();
+      throw;
+    }
+    summary_.count_written(header.weight);
   }
 
  private:
-  // Member order matters: the pool (holding all fill contexts) must be
-  // destroyed before the writer, which commits the dataset in its destructor
-  // ("all fill contexts must be destroyed before CommitDataset() is called").
+  // The pool (holding all fill contexts) must be destroyed before the dataset
+  // is committed ("all fill contexts must be destroyed before CommitDataset()
+  // is called"); the destructor resets it first, then commits explicitly.
   std::unique_ptr<RNTupleParallelWriter> writer_;
   std::optional<FillStatePool> pool_;
+  ProvenanceRecorder summary_;
 };
 
 // RNTuple writer for full simulation output (MC + G4 hits)
 class SimRNTupleWriter {
  public:
   SimRNTupleWriter(std::string filename, bool filter_empty,
-                   std::size_t cluster_mib, std::size_t n_contexts)
-      : filter_empty_{filter_empty} {
+                   std::size_t cluster_mib, std::size_t n_contexts,
+                   ProvenanceConfig provenance)
+      : filter_empty_{filter_empty}, summary_{filename, std::move(provenance)} {
     auto model = RNTupleModel::CreateBare();
     model->MakeField<std::uint64_t>("event_number");
     model->MakeField<SHiP::EventHeader>("event_header");
@@ -241,16 +433,19 @@ class SimRNTupleWriter {
         filename, n_contexts, cluster_mib);
   }
 
+  ~SimRNTupleWriter() { finish_file(pool_, writer_, summary_); }
+
   void write(phlex::handle<std::vector<SHiP::MCParticle>> particles,
              SHiP::SimResult const& result,
              std::vector<SHiP::MCParticle> const& plane_particles,
              SHiP::EventHeader const& header) {
     // The header is dropped with the rest of the event, never on its own —
     // a header written without its particles would desynchronise the fields.
+    summary_.count_processed();
+
     if (filter_empty_ && result.hits.empty()) {
       return;
     }
-
     std::uint64_t event_number = particles.data_cell_index().number();
     auto const lease = pool_->acquire();
     auto& state = *lease;
@@ -267,19 +462,27 @@ class SimRNTupleWriter {
     state.entry->BindRawPtr(
         state.sim_particles,
         const_cast<std::vector<SHiP::SimParticle>*>(&result.particles));
+
     state.entry->BindRawPtr(
         state.plane_particles,
         const_cast<std::vector<SHiP::MCParticle>*>(&plane_particles));
-    state.ctx->Fill(*state.entry);
+    try {
+      state.ctx->Fill(*state.entry);
+    } catch (...) {
+      summary_.mark_write_failed();
+      throw;
+    }
+    summary_.count_written(header.weight);
   }
 
  private:
   bool filter_empty_;
-  // Member order matters: the pool (holding all fill contexts) must be
-  // destroyed before the writer, which commits the dataset in its destructor
-  // ("all fill contexts must be destroyed before CommitDataset() is called").
+  // The pool (holding all fill contexts) must be destroyed before the dataset
+  // is committed ("all fill contexts must be destroyed before CommitDataset()
+  // is called"); the destructor resets it first, then commits explicitly.
   std::unique_ptr<RNTupleParallelWriter> writer_;
   std::optional<FillStatePool> pool_;
+  ProvenanceRecorder summary_;
 };
 
 // Validation histograms for MC particles (thread-safe via per-thread
@@ -571,14 +774,32 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
         "sim_output_module: cluster_size_mib and fill_contexts must be "
         "positive");
   }
+  // What goes into the provenance record beyond the counts. phlex gives a
+  // module only its own block, so the workflow passes these on: the driver's
+  // event total (n_events_requested, see lib.events), the whole job
+  // configuration (run_info, see lib.with_run_info), the PoT a PoT-normalised
+  // sample corresponds to, the files the job depends on by role
+  // (external_files, hashed when the record is written), and the files it read
+  // events from (input_files).
+  ProvenanceConfig provenance{
+      .n_requested = config.get_if_present<std::uint64_t>("n_events_requested"),
+      .pot = config.get_if_present<double>("pot"),
+      .run_info = config.get<std::string>("run_info", std::string{}),
+      .external_files =
+          config.get<std::map<std::string, std::string>>("external_files", {}),
+      .input_files = config.get<std::vector<std::string>>("input_files", {}),
+  };
+  if (provenance.pot && !(*provenance.pot > 0.0)) {
+    throw std::runtime_error("sim_output_module: pot must be positive");
+  }
 
   if (mode == "noop") {
-    auto noop = m.make<MCNoop>();
+    auto const noop = m.make<MCNoop>();
     noop.observe("noop", &MCNoop::observe, concurrency::unlimited)
         .input_family(product_selector{.creator = "mc_particles"_id,
                                        .layer = "event"_id});
   } else if (mode == "noop_full") {
-    auto noop = m.make<SimNoop>();
+    auto const noop = m.make<SimNoop>();
     noop.observe("noop", &SimNoop::observe, concurrency::unlimited)
         .input_family(
             product_selector{.creator = "mc_particles"_id, .layer = "event"_id},
@@ -586,9 +807,9 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
                              .layer = "event"_id,
                              .suffix = "sim_result"_id});
   } else if (mode == "mc_only") {
-    auto writer = m.make<MCRNTupleWriter>(rntuple_file,
-                                          static_cast<std::size_t>(cluster_mib),
-                                          static_cast<std::size_t>(n_contexts));
+    auto const writer = m.make<MCRNTupleWriter>(
+        rntuple_file, static_cast<std::size_t>(cluster_mib),
+        static_cast<std::size_t>(n_contexts), std::move(provenance));
     // Unlimited on purpose: excess write() calls block on the pool lease,
     // which throttles the framework when the writer is the bottleneck. phlex
     // has no in-flight-event limit, so a concurrency-limited node would let
@@ -602,7 +823,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
             product_selector{.creator = "event_header"_id,
                              .layer = "event"_id});
 
-    auto histogrammer = m.make<MCHistogrammer>(histo_file);
+    auto const histogrammer = m.make<MCHistogrammer>(histo_file);
     histogrammer
         .observe("validate", &MCHistogrammer::observe, concurrency::unlimited)
         .input_family(product_selector{.creator = "mc_particles"_id,
@@ -610,9 +831,9 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
   } else {
     auto const filter_empty = config.get<bool>("filter_empty", false);
 
-    auto writer = m.make<SimRNTupleWriter>(
+    auto const writer = m.make<SimRNTupleWriter>(
         rntuple_file, filter_empty, static_cast<std::size_t>(cluster_mib),
-        static_cast<std::size_t>(n_contexts));
+        static_cast<std::size_t>(n_contexts), std::move(provenance));
     // Unlimited on purpose: excess write() calls block on the pool lease,
     // which throttles the framework when the writer is the bottleneck. phlex
     // has no in-flight-event limit, so a concurrency-limited node would let
@@ -632,7 +853,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
             product_selector{.creator = "event_header"_id,
                              .layer = "event"_id});
 
-    auto histogrammer = m.make<SimHistogrammer>(histo_file);
+    auto const histogrammer = m.make<SimHistogrammer>(histo_file);
     histogrammer
         .observe("validate", &SimHistogrammer::observe, concurrency::unlimited)
         .input_family(

@@ -164,17 +164,43 @@
   // memory use (issue #77): cluster_size_mib (default 32) and fill_contexts
   // (default 4, or the phlex thread count if lower). Override by merging, e.g.
   //   lib.full_output(f, h) { cluster_size_mib: 16, fill_contexts: 8 }
-  mc_only_output(rntuple_file, histo_file):: {
+  //
+  // Pass `events`, the same total given to lib.driver, so the provenance record
+  // records how many events were requested and readers can tell a complete
+  // file from one whose job stopped early. Without it the summary stores null.
+  mc_only_output(rntuple_file, histo_file, events=null):: {
     cpp: 'sim_output_module',
     mode: 'mc_only',
     rntuple_file: rntuple_file,
     histo_file: histo_file,
+    [if events != null then 'n_events_requested']: events,
   },
 
-  full_output(rntuple_file, histo_file):: {
+  full_output(rntuple_file, histo_file, events=null):: {
     cpp: 'sim_output_module',
     mode: 'full',
     rntuple_file: rntuple_file,
     histo_file: histo_file,
+    [if events != null then 'n_events_requested']: events,
   },
+
+  // The job's event total, given once: the driver and the output's
+  // provenance n_events_requested both come from it, so they cannot drift.
+  //   local job = lib.events(N);
+  //   { driver: job.driver, modules: { output: job.full_output(f, h) } }
+  events(n):: {
+    driver:: $.driver(n),
+    full_output(rntuple_file, histo_file):: $.full_output(rntuple_file, histo_file, n),
+    mc_only_output(rntuple_file, histo_file):: $.mc_only_output(rntuple_file, histo_file, n),
+  },
+
+  // The workflow with its whole configuration recorded in the output's
+  // provenance (the `config` of its "provenance" record, as JSON), together
+  // with the seeds it sets. `output` names the sim_output_module. Seeds a module
+  // draws at random because none is configured are not recorded.
+  //   lib.with_run_info({ driver: ..., sources: ..., modules: { output: ... } })
+  with_run_info(workflow, output='output')::
+    workflow + {
+      modules+: { [output]+: { run_info: std.manifestJsonMinified(workflow) } },
+    },
 }

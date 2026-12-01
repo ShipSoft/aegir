@@ -52,7 +52,26 @@
   geomodel_geometry:: {
     cpp: 'geometry_geomodel_provider',
     db_file: 'ship_geometry.db',
-    sensitive_volumes: ['ScoringPlane'],
+    // The detectors' active volumes, by their logical-volume names in
+    // ShipSoft/geometry. Every entry names its detector because the bare
+    // patterns (upstream_tagger, trackers, calorimeter, timing_detector) also
+    // match the subsystems' containers, walls and absorbers.
+    sensitive_volumes: [
+      { pattern: '/SHiP/upstream_tagger/fine_tile', detector: 'UpstreamTagger' },
+      { pattern: '/SHiP/upstream_tagger/coarse_tile', detector: 'UpstreamTagger' },
+      // The SBT's liquid-scintillator cells. Their aluminium walls share the
+      // prefix, so this matches them too.
+      { pattern: '/SHiP/decay_volume/sbt/sensors', detector: 'SurroundTagger' },
+      // The straw gas, not the straw_wall around it. Every straw's gas has
+      // the same tag; the straw's id is on its wall, one level up.
+      { pattern: '/SHiP/trackers/straw_gas', detector: 'StrawTubes', id_depth: 1 },
+      // The HPL fibre cores (not their cladding) and the scintillator bars.
+      { pattern: 'HPL_FiberCoreLog', detector: 'Calorimeter' },
+      { pattern: '/SHiP/calorimeter/wide_pvt', detector: 'Calorimeter' },
+      { pattern: '/SHiP/calorimeter/thin_ps', detector: 'Calorimeter' },
+      // The bars, not the air-filled /SHiP/timing_detector container.
+      { pattern: '/SHiP/timing_detector/bar', detector: 'TimingDetector' },
+    ],
   },
 
   // The generator sources follow the same seeding convention as the geant4

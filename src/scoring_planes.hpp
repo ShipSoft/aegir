@@ -149,7 +149,7 @@ inline check_result check_placement(ScoringPlaneConfig const& p) {
   if (p.after_volume.empty() && p.gap != zero) {
     return std::unexpected{"'gap' applies to 'after_volume' placement only"};
   }
-  if (p.gap < zero) {
+  if (!(p.gap >= zero)) {
     return std::unexpected{"gap must not be negative"};
   }
   return {};
@@ -178,7 +178,7 @@ inline void validate_scoring_planes(
         return std::unexpected{"id " + std::to_string(p.id) +
                                " used by more than one plane"};
       }
-      if (p.ke_threshold < SHiP::Energy::zero()) {
+      if (!(p.ke_threshold >= SHiP::Energy::zero())) {
         return std::unexpected{"ke_threshold must not be negative"};
       }
       if (p.record_particles && !p.kill) {
@@ -358,10 +358,6 @@ inline std::pair<G4ThreeVector, G4ThreeVector> global_bounds(
   return {gmin, gmax};
 }
 
-}  // namespace scoring_plane_detail
-
-namespace scoring_plane_detail {
-
 /// A plane's centre in the global frame: its `position`, or behind its
 /// `after_volume` in the detector geometry indexed by `volumes`.
 inline G4ThreeVector plane_centre(ScoringPlaneConfig const& cfg,
@@ -456,8 +452,10 @@ inline void check_inside_world(std::string const& name, Extent const& e,
   double const hy = e.shape == ScoringShape::box ? e.half_y : e.r_max;
   G4ThreeVector const half{hx, hy, e.half_z};
   for (int axis = 0; axis < 3; ++axis) {
-    if (e.centre[axis] - half[axis] < lo[axis] ||
-        e.centre[axis] + half[axis] > hi[axis]) {
+    // Written via positive bounds check so NaN coordinates fail too.
+    bool const inside = e.centre[axis] - half[axis] >= lo[axis] &&
+                        e.centre[axis] + half[axis] <= hi[axis];
+    if (!inside) {
       throw std::runtime_error("scoring plane '" + name +
                                "' extends beyond the world volume");
     }
@@ -590,7 +588,7 @@ class ScoringPlaneSD : public G4VSensitiveDetector {
     // be below ke_threshold), and including secondaries born inside the
     // plane, which never cross its surface. Geant4 applies the kill at the
     // end of this step.
-    if (plane.kill) {
+    if (plane.kill && track->GetTrackStatus() != fKillTrackAndSecondaries) {
       track->SetTrackStatus(fStopAndKill);
     }
 

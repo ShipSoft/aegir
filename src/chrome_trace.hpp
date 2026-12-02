@@ -30,40 +30,9 @@
 
 namespace SHiP::aegir::trace {
 
-inline std::FILE* file_handle() {
-  static std::FILE* f = []() -> std::FILE* {
-    char const* path = std::getenv("AEGIR_TRACE_FILE");
-    if (!path || !*path) return nullptr;
-    std::FILE* fp = std::fopen(path, "w");
-    if (!fp) return nullptr;
-    std::fprintf(fp, "[\n");
-    std::atexit([] {
-      // Re-fetch the cached handle (atexit runs after main).
-      static std::FILE* cached = file_handle();
-      if (cached) {
-        std::fprintf(cached, "\n]\n");
-        std::fflush(cached);
-        std::fclose(cached);
-      }
-    });
-    return fp;
-  }();
-  return f;
-}
-
-inline std::mutex& write_mutex() {
-  static std::mutex m;
-  return m;
-}
-
-inline std::atomic<bool>& first_event() {
-  static std::atomic<bool> v{true};
-  return v;
-}
-
 inline long long now_us() {
-  using namespace std::chrono;
-  return duration_cast<microseconds>(steady_clock::now().time_since_epoch())
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
       .count();
 }
 
@@ -72,68 +41,178 @@ inline long long now_us() {
 // std::hash<std::thread::id> produces ~10^18 numbers that JavaScript's float64
 // collapses into one track.
 inline long long thread_id() {
-  static thread_local long long id =
+  static thread_local auto const id =
       static_cast<long long>(syscall(SYS_gettid));
   return id;
 }
 
+class TraceWriter {
+ public:
+  TraceWriter() {
+    // Runs once during C++11 static local initialization.
+    char const* const path =
+        std::getenv("AEGIR_TRACE_FILE");  // NOLINT(concurrency-mt-unsafe)
+    if (path == nullptr || *path == '\0') {
+      return;
+    }
+    file_ = std::fopen(path, "w");
+    if (file_ != nullptr) {
+      (void)std::fprintf(file_, "[\n");
+      enabled_.store(true, std::memory_order_release);
+    }
+  }
+
+  ~TraceWriter() = default;
+
+  TraceWriter(TraceWriter const&) = delete;
+  TraceWriter& operator=(TraceWriter const&) = delete;
+  TraceWriter(TraceWriter&&) = delete;
+  TraceWriter& operator=(TraceWriter&&) = delete;
+
+  void close() {
+    std::scoped_lock const lock(mutex_);
+    if (file_ != nullptr) {
+      (void)std::fprintf(file_, "\n]\n");
+      (void)std::fflush(file_);
+      (void)std::fclose(file_);
+      file_ = nullptr;
+    }
+    enabled_.store(false, std::memory_order_release);
+  }
+
+  [[nodiscard]] bool enabled() const {
+    return enabled_.load(std::memory_order_acquire);
+  }
+
+  void write_complete(char const* cat, char const* name, long long ts,
+                      long long dur) {
+    if (!enabled()) {
+      return;
+    }
+    std::scoped_lock const lock(mutex_);
+    if (file_ == nullptr) {
+      return;
+    }
+    (void)std::fprintf(file_,
+                       "%s{\"name\":\"%s\",\"cat\":\"%s\",\"ph\":\"X\","
+                       "\"ts\":%lld,\"dur\":%lld,\"pid\":1,\"tid\":%lld}",
+                       next_separator(), name, cat, ts, dur, thread_id());
+  }
+
+  void write_counter(char const* cat, char const* name, long long value) {
+    if (!enabled()) {
+      return;
+    }
+    auto const ts = now_us();
+    std::scoped_lock const lock(mutex_);
+    if (file_ == nullptr) {
+      return;
+    }
+    (void)std::fprintf(
+        file_,
+        "%s{\"name\":\"%s\",\"cat\":\"%s\",\"ph\":\"C\","
+        "\"ts\":%lld,\"pid\":1,\"tid\":%lld,\"args\":{\"value\":%lld}}",
+        next_separator(), name, cat, ts, thread_id(), value);
+  }
+
+  void set_thread_name(std::string const& name) {
+    if (!enabled()) {
+      return;
+    }
+    std::scoped_lock const lock(mutex_);
+    if (file_ == nullptr) {
+      return;
+    }
+    (void)std::fprintf(file_,
+                       "%s{\"name\":\"thread_name\",\"ph\":\"M\","
+                       "\"pid\":1,\"tid\":%lld,\"args\":{\"name\":\"%s\"}}",
+                       next_separator(), thread_id(), name.c_str());
+  }
+
+ private:
+  char const* next_separator() {
+    if (first_event_) {
+      first_event_ = false;
+      return "";
+    }
+    return ",\n";
+  }
+
+  std::FILE* file_ = nullptr;
+  std::mutex mutex_;
+  bool first_event_ = true;
+  std::atomic<bool> enabled_{false};
+};
+
+inline TraceWriter& writer() {
+  // Intentionally leaked so mutex_ and enabled_ outlive any worker thread or
+  // earlier-constructed static/thread_local object emitting trace events during
+  // teardown; the separate RAII closer flushes and closes the JSON array.
+  static auto* const instance = new TraceWriter();
+  struct Closer {
+    explicit Closer(TraceWriter* target) : target_{target} {}
+    ~Closer() { target_->close(); }
+    Closer(Closer const&) = delete;
+    Closer& operator=(Closer const&) = delete;
+    Closer(Closer&&) = delete;
+    Closer& operator=(Closer&&) = delete;
+
+   private:
+    TraceWriter* target_;
+  };
+  static Closer const closer{instance};
+  return *instance;
+}
+
 inline void write_complete(char const* cat, char const* name, long long ts,
                            long long dur) {
-  auto* f = file_handle();
-  if (!f) return;
-  std::lock_guard lock(write_mutex());
-  std::fprintf(f,
-               "%s{\"name\":\"%s\",\"cat\":\"%s\",\"ph\":\"X\","
-               "\"ts\":%lld,\"dur\":%lld,\"pid\":1,\"tid\":%lld}",
-               first_event().exchange(false) ? "" : ",\n", name, cat, ts, dur,
-               thread_id());
+  writer().write_complete(cat, name, ts, dur);
 }
 
 inline void write_counter(char const* cat, char const* name, long long value) {
-  auto* f = file_handle();
-  if (!f) return;
-  std::lock_guard lock(write_mutex());
-  std::fprintf(f,
-               "%s{\"name\":\"%s\",\"cat\":\"%s\",\"ph\":\"C\","
-               "\"ts\":%lld,\"pid\":1,\"tid\":%lld,\"args\":{\"value\":%lld}}",
-               first_event().exchange(false) ? "" : ",\n", name, cat, now_us(),
-               thread_id(), value);
+  writer().write_counter(cat, name, value);
 }
 
 inline void set_thread_name(std::string const& name) {
-  auto* f = file_handle();
-  if (!f) return;
-  std::lock_guard lock(write_mutex());
-  std::fprintf(f,
-               "%s{\"name\":\"thread_name\",\"ph\":\"M\","
-               "\"pid\":1,\"tid\":%lld,\"args\":{\"name\":\"%s\"}}",
-               first_event().exchange(false) ? "" : ",\n", thread_id(),
-               name.c_str());
+  writer().set_thread_name(name);
 }
 
 class ScopedEvent {
  public:
   ScopedEvent(char const* cat, char const* name)
-      : cat_{cat}, name_{name}, start_{now_us()} {}
-  ~ScopedEvent() {
-    auto end = now_us();
-    write_complete(cat_, name_, start_, end - start_);
+      : cat_{cat}, name_{name}, enabled_{writer().enabled()} {
+    if (enabled_) {
+      start_ = now_us();
+    }
   }
+
+  ~ScopedEvent() {
+    if (enabled_) {
+      auto const end = now_us();
+      writer().write_complete(cat_, name_, start_, end - start_);
+    }
+  }
+
+  ScopedEvent(ScopedEvent const&) = delete;
+  ScopedEvent& operator=(ScopedEvent const&) = delete;
+  ScopedEvent(ScopedEvent&&) = delete;
+  ScopedEvent& operator=(ScopedEvent&&) = delete;
 
  private:
   char const* cat_;
   char const* name_;
-  long long start_;
+  long long start_ = 0;
+  bool enabled_;
 };
 
 }  // namespace SHiP::aegir::trace
 
 #define AEGIR_TRACE_CONCAT_(a, b) a##b
 #define AEGIR_TRACE_CONCAT(a, b) AEGIR_TRACE_CONCAT_(a, b)
-#define AEGIR_TRACE_EVENT(cat, name)                                  \
-  ::SHiP::aegir::trace::ScopedEvent AEGIR_TRACE_CONCAT(_aegir_trace_, \
-                                                       __LINE__) {    \
-    cat, name                                                         \
+#define AEGIR_TRACE_EVENT(cat, name)                                        \
+  ::SHiP::aegir::trace::ScopedEvent const AEGIR_TRACE_CONCAT(_aegir_trace_, \
+                                                             __LINE__) {    \
+    cat, name                                                               \
   }
 #define AEGIR_TRACE_COUNTER(cat, name, value) \
   ::SHiP::aegir::trace::write_counter(cat, name, static_cast<long long>(value))

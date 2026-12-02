@@ -16,12 +16,16 @@
 
 #include <SHiP/Units.hpp>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "mother_remap.hpp"
 #include "record_mode.hpp"
 
 namespace SHiP::aegir {
@@ -29,6 +33,33 @@ namespace SHiP::aegir {
 // Pythia8's native units: energies/momenta in GeV, positions in mm,
 // production times in mm/c.
 using PythiaTime = mp_units::quantity<SHiP::units::mm_per_c, double>;
+
+// Default Pythia8 XML data directory: honour PYTHIA8DATA when set, otherwise
+// fall back to Pythia8's standard relative installation path. Called during
+// single-threaded provider registration / startup before worker threads start.
+inline std::string default_pythia_xml_dir() {
+  // NOLINTNEXTLINE(concurrency-mt-unsafe)
+  if (auto const* env = std::getenv("PYTHIA8DATA")) {
+    return std::string{env};
+  }
+  return std::string{"../share/Pythia8/xmldoc"};
+}
+
+// Verify that the Pythia8 XML data directory contains Index.xml before
+// constructing Pythia8::Pythia, which otherwise silently enters an
+// unconstructed state and fails on the first readString() call.
+inline void validate_pythia_xml_dir(std::string_view xml_dir,
+                                    std::string_view source_name = "Pythia8") {
+  std::error_code ec;
+  auto const index = std::filesystem::path{xml_dir} / "Index.xml";
+  if (!std::filesystem::exists(index, ec)) {
+    throw std::runtime_error(std::string(source_name) +
+                             ": Pythia8 XML data directory '" +
+                             std::string(xml_dir) +
+                             "' is missing Index.xml (check xml_dir / "
+                             "PYTHIA8DATA)");
+  }
+}
 
 // Map a 32-bit base seed into Pythia's valid Random:seed range
 // [1, 900000000]. extra_streams reserves headroom for consecutive
@@ -43,18 +74,52 @@ inline int pythia_seed(std::uint32_t base, int extra_streams = 0) {
   return static_cast<int>(base % range) + 1;
 }
 
+// Forward a configuration line to Pythia8 and throw if it is rejected (e.g.
+// unknown setting or process name). Works for both Pythia8::Pythia and
+// Pythia8::PythiaParallel.
+template <typename Pythia>
+void read_pythia_string(Pythia& pythia, std::string const& setting,
+                        std::string_view source_name = "Pythia8") {
+  if (!pythia.readString(setting)) {
+    throw std::runtime_error(std::string(source_name) +
+                             ": Pythia8 rejected setting '" + setting + "'");
+  }
+}
+
 // Configure a fixed-target beam: beam A on a stationary target B (frameType 2,
 // eB = 0). Templated so it works for both Pythia8::Pythia and PythiaParallel.
 template <typename Pythia>
-void configure_beams(Pythia& pythia, int idA, int idB,
-                     SHiP::Energy beam_energy) {
-  pythia.readString("Beams:idA = " + std::to_string(idA));
-  pythia.readString("Beams:idB = " + std::to_string(idB));
-  pythia.readString("Beams:frameType = 2");
-  pythia.readString(
+void configure_beams(Pythia& pythia, int idA, int idB, SHiP::Energy beam_energy,
+                     std::string_view source_name = "Pythia8") {
+  read_pythia_string(pythia, "Beams:idA = " + std::to_string(idA), source_name);
+  read_pythia_string(pythia, "Beams:idB = " + std::to_string(idB), source_name);
+  read_pythia_string(pythia, "Beams:frameType = 2", source_name);
+  read_pythia_string(
+      pythia,
       "Beams:eA = " +
-      std::to_string(beam_energy.numerical_value_in(SHiP::units::GeV)));
-  pythia.readString("Beams:eB = 0.");
+          std::to_string(beam_energy.numerical_value_in(SHiP::units::GeV)),
+      source_name);
+  read_pythia_string(pythia, "Beams:eB = 0.", source_name);
+}
+
+// Enable the standard FairShip fixed-target physics processes.
+template <typename Pythia>
+void configure_fairship_processes(Pythia& pythia,
+                                  std::string_view source_name = "Pythia8") {
+  read_pythia_string(pythia, "SoftQCD:inelastic = on", source_name);
+  read_pythia_string(pythia, "PhotonCollision:gmgm2mumu = on", source_name);
+  read_pythia_string(pythia, "PromptPhoton:all = on", source_name);
+  read_pythia_string(pythia, "WeakBosonExchange:all = on", source_name);
+  read_pythia_string(pythia, "WeakSingleBoson:all = on", source_name);
+}
+
+// Initialise a Pythia8 (or PythiaParallel) instance and throw on failure.
+template <typename Pythia>
+void init_pythia(Pythia& pythia, std::string_view source_name = "Pythia8") {
+  if (!pythia.init()) {
+    throw std::runtime_error(std::string(source_name) +
+                             ": Pythia8 initialisation failed");
+  }
 }
 
 // Make long-lived particles (tau0 above threshold) stable so a downstream
@@ -159,23 +224,10 @@ std::vector<MCParticle> extract_particles(
     for (int const m : p.motherList()) {
       mc.mothers.push_back(m);
     }
-    particles.push_back(mc);
+    particles.push_back(std::move(mc));
   }
 
-  for (auto& mc : particles) {
-    std::vector<std::int32_t> mapped;
-    mapped.reserve(mc.mothers.size());
-    for (int const m : mc.mothers) {
-      if (m < 0 || std::cmp_greater_equal(m, out_index.size())) {
-        continue;
-      }
-      if (int const out = out_index[static_cast<std::size_t>(m)]; out >= 0) {
-        mapped.push_back(out);
-      }
-    }
-    mc.mothers = std::move(mapped);
-    mc.mother_id = mc.mothers.empty() ? -1 : mc.mothers.front();
-  }
+  remap_mothers_in_place(particles, out_index);
   return particles;
 }
 

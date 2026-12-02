@@ -27,6 +27,7 @@ find_package(SHiPDataModel 0.6...<0.7 REQUIRED)
 find_package(SHiPFieldService 0.6...<0.7 REQUIRED COMPONENTS G4Adapter MapIO)
 
 find_package(spdlog REQUIRED)
+find_package(TBB REQUIRED)
 find_package(phlex 0.4.1 REQUIRED)
 find_package(
     ROOT
@@ -134,6 +135,7 @@ aegir_add_plugin(
         SHiP::Units
         ${Geant4_LIBRARIES}
         spdlog::spdlog
+        TBB::tbb
         SHiP::FieldService
         SHiP::FieldServiceG4Adapter
         SHiP::GeometryService

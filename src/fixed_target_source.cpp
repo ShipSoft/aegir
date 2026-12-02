@@ -18,8 +18,8 @@
 #include <SHiP/random/philox_rng.hpp>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -33,14 +33,6 @@ namespace {
 
 namespace su = SHiP::units;
 
-void configure_processes(Pythia8::Pythia& pythia) {
-  pythia.readString("SoftQCD:inelastic = on");
-  pythia.readString("PhotonCollision:gmgm2mumu = on");
-  pythia.readString("PromptPhoton:all = on");
-  pythia.readString("WeakBosonExchange:all = on");
-  pythia.readString("WeakSingleBoson:all = on");
-}
-
 class FixedTargetSource {
  public:
   FixedTargetSource(std::string const& xml_dir, SHiP::Energy beam_energy,
@@ -48,13 +40,35 @@ class FixedTargetSource {
                     SHiP::Length target_z_end, SHiP::Length interaction_length,
                     SHiP::aegir::PythiaTime tau0_threshold,
                     SHiP::aegir::record_mode record, std::uint32_t seed)
-      : target_z_{target_z},
-        target_a_{target_a},
-        target_z_start_{target_z_start},
-        target_z_end_{target_z_end},
+      : target_z_start_{target_z_start},
         interaction_length_{interaction_length},
         record_{record},
         seed_{seed} {
+    if (target_a <= 0) {
+      throw std::invalid_argument(
+          "fixed_target_source: target_a must be > 0, got " +
+          std::to_string(target_a));
+    }
+    if (target_z < 0 || target_z > target_a) {
+      throw std::invalid_argument(
+          "fixed_target_source: target_z must be in [0, target_a], got " +
+          std::to_string(target_z) +
+          " with target_a = " + std::to_string(target_a));
+    }
+    if (!(interaction_length > SHiP::Length::zero())) {
+      throw std::invalid_argument(
+          "fixed_target_source: interaction_length must be > 0");
+    }
+    if (!(target_z_end >= target_z_start)) {
+      throw std::invalid_argument(
+          "fixed_target_source: target_z_end must be >= target_z_start");
+    }
+
+    z_over_a_ = static_cast<double>(target_z) / static_cast<double>(target_a);
+    SHiP::Length const target_length = target_z_end - target_z_start;
+    one_minus_exp_ = -std::expm1(-(target_length / interaction_length_)
+                                      .numerical_value_in(mp_units::one));
+
     // Both instances draw from Philox engines that generate() re-keys to the
     // event number before every event (see pythia_philox_engine.hpp). Pythia
     // also draws while initialising; distinct init sub-streams keep the two
@@ -68,22 +82,29 @@ class FixedTargetSource {
         };
 
     // Proton target (p-p)
+    SHiP::aegir::validate_pythia_xml_dir(xml_dir, "FixedTargetSource");
     pythia_pp_ = std::make_unique<Pythia8::Pythia>(xml_dir, false);
     attach_engine(*pythia_pp_, engine_pp_, 0);
-    SHiP::aegir::configure_beams(*pythia_pp_, 2212, 2212, beam_energy);
-    configure_processes(*pythia_pp_);
-    pythia_pp_->readString("Print:quiet = on");
+    SHiP::aegir::configure_beams(*pythia_pp_, 2212, 2212, beam_energy,
+                                 "FixedTargetSource (pp)");
+    SHiP::aegir::configure_fairship_processes(*pythia_pp_,
+                                              "FixedTargetSource (pp)");
+    SHiP::aegir::read_pythia_string(*pythia_pp_, "Print:quiet = on",
+                                    "FixedTargetSource (pp)");
     SHiP::aegir::stabilise_long_lived(*pythia_pp_, tau0_threshold);
-    pythia_pp_->init();
+    SHiP::aegir::init_pythia(*pythia_pp_, "FixedTargetSource (pp)");
 
     // Neutron target (p-n)
     pythia_pn_ = std::make_unique<Pythia8::Pythia>(xml_dir, false);
     attach_engine(*pythia_pn_, engine_pn_, 1);
-    SHiP::aegir::configure_beams(*pythia_pn_, 2212, 2112, beam_energy);
-    configure_processes(*pythia_pn_);
-    pythia_pn_->readString("Print:quiet = on");
+    SHiP::aegir::configure_beams(*pythia_pn_, 2212, 2112, beam_energy,
+                                 "FixedTargetSource (pn)");
+    SHiP::aegir::configure_fairship_processes(*pythia_pn_,
+                                              "FixedTargetSource (pn)");
+    SHiP::aegir::read_pythia_string(*pythia_pn_, "Print:quiet = on",
+                                    "FixedTargetSource (pn)");
     SHiP::aegir::stabilise_long_lived(*pythia_pn_, tau0_threshold);
-    pythia_pn_->init();
+    SHiP::aegir::init_pythia(*pythia_pn_, "FixedTargetSource (pn)");
   }
 
   std::vector<SHiP::MCParticle> generate(phlex::data_cell_index const& id) {
@@ -93,18 +114,12 @@ class FixedTargetSource {
     SHiP::random::PhiloxRng rng{seed_, 0xF14ED0A7, event_number};
 
     // Select target: proton with probability Z/A, else neutron
-    double const z_over_a =
-        static_cast<double>(target_z_) / static_cast<double>(target_a_);
-    bool const proton_target = rng.uniform() < z_over_a;
+    bool const proton_target = rng.uniform() < z_over_a_;
 
     // Sample interaction point z from truncated exponential
-    SHiP::Length const target_length = target_z_end_ - target_z_start_;
     double const u = rng.uniform();
-    double const exp_ratio = std::exp(-(target_length / interaction_length_)
-                                           .numerical_value_in(mp_units::one));
     SHiP::Length const z_interaction =
-        target_z_start_ -
-        interaction_length_ * std::log(1.0 - u * (1.0 - exp_ratio));
+        target_z_start_ - interaction_length_ * std::log1p(-u * one_minus_exp_);
 
     auto& pythia = proton_target ? *pythia_pp_ : *pythia_pn_;
     // Key Pythia's draws to this event, whatever order events arrive in.
@@ -118,11 +133,10 @@ class FixedTargetSource {
   }
 
  private:
-  int target_z_;
-  int target_a_;
   SHiP::Length target_z_start_;
-  SHiP::Length target_z_end_;
   SHiP::Length interaction_length_;
+  double z_over_a_ = 0.0;
+  double one_minus_exp_ = 0.0;
   std::shared_ptr<SHiP::aegir::PhiloxRndmEngine> engine_pp_ =
       std::make_shared<SHiP::aegir::PhiloxRndmEngine>();
   std::shared_ptr<SHiP::aegir::PhiloxRndmEngine> engine_pn_ =
@@ -138,12 +152,8 @@ class FixedTargetSource {
 PHLEX_REGISTER_PROVIDERS(s, config) {
   using namespace phlex;
 
-  auto const xml_dir = config.get<std::string>("xml_dir", [] {
-    if (auto const* env = std::getenv("PYTHIA8DATA")) {
-      return std::string{env};
-    }
-    return std::string{"../share/Pythia8/xmldoc"};
-  }());
+  auto const xml_dir =
+      config.get<std::string>("xml_dir", SHiP::aegir::default_pythia_xml_dir());
   auto const beam_energy =
       SHiP::aegir::get_quantity(config, "beam_energy", 400.0 * su::GeV);
   auto const target_z = config.get<int>("target_z", 74);

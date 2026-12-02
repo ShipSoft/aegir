@@ -24,6 +24,7 @@
 
 #include <SHiP/MCParticle.hpp>
 #include <SHiP/SimParticle.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -72,8 +73,9 @@ std::vector<SHiP::MCParticle> build_plane_particles(
     generator,  // a generator entry
   };
   struct Origin {
-    Kind kind;
-    std::size_t key;  // track id, or generator index
+    Kind kind = Kind::crossing;
+    std::size_t key = 0;  // track id, or generator index
+    int parent_id = 0;    // Geant4 parent track id (Kind::track only)
   };
   std::vector<Origin> origins;
   std::unordered_map<int, std::size_t> track_index;
@@ -112,8 +114,9 @@ std::vector<SHiP::MCParticle> build_plane_particles(
     auto mc = to_mc_particle(*sp);
     mc.status = status;
     track_index.emplace(id, out.size());
-    origins.push_back(
-        {.kind = Kind::track, .key = static_cast<std::size_t>(id)});
+    origins.push_back({.kind = Kind::track,
+                       .key = static_cast<std::size_t>(id),
+                       .parent_id = sp->parent_id});
     out.push_back(std::move(mc));
     return out.size() - 1;
   };
@@ -146,9 +149,13 @@ std::vector<SHiP::MCParticle> build_plane_particles(
       mothers.push_back(static_cast<std::int32_t>(
           add_track(static_cast<int>(origin.key), hepmc::simulation_history)));
     } else if (origin.kind == Kind::track) {
-      auto const* sp = find_track(static_cast<int>(origin.key));
+      if (origin.parent_id == 0) {
+        throw std::logic_error("plane_particles: primary track " +
+                               std::to_string(origin.key) +
+                               " is missing from primary_source");
+      }
       mothers.push_back(static_cast<std::int32_t>(
-          add_track(sp->parent_id, hepmc::simulation_history)));
+          add_track(origin.parent_id, hepmc::simulation_history)));
     } else {
       auto const& source = generator.at(origin.key);
       auto generator_mothers = source.mothers;
@@ -156,9 +163,20 @@ std::vector<SHiP::MCParticle> build_plane_particles(
         generator_mothers.push_back(source.mother_id);  // pre-v0.5 data
       }
       for (auto const m : generator_mothers) {
+        if (m < 0 || std::cmp_greater_equal(m, generator.size())) {
+          continue;
+        }
         auto const g = static_cast<std::size_t>(m);
-        mothers.push_back(static_cast<std::int32_t>(
-            add_generator(g, ancestor_status(generator.at(g).status))));
+        if (g == origin.key) {
+          continue;
+        }
+        // Mother cycles terminate because add_generator() memoises in
+        // generator_index before resolving mothers.
+        auto const idx = static_cast<std::int32_t>(
+            add_generator(g, ancestor_status(generator.at(g).status)));
+        if (!std::ranges::contains(mothers, idx)) {
+          mothers.push_back(idx);
+        }
       }
     }
     out[i].mother_id = mothers.empty() ? -1 : mothers.front();

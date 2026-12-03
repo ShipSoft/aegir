@@ -49,6 +49,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <numbers>
 #include <optional>
@@ -555,17 +556,11 @@ inline ScoringPlaneMap place_scoring_planes(
 /// track's own.
 class ScoringPlaneSD : public G4VSensitiveDetector {
  public:
-  ScoringPlaneSD(G4String const& name, ScoringPlaneMap planes)
-      : G4VSensitiveDetector(name), planes_{std::move(planes)} {}
+  ScoringPlaneSD(G4String const& name, ScoringPlaneInfo plane)
+      : G4VSensitiveDetector(name), plane_{plane} {}
 
   G4bool ProcessHits(G4Step* step, G4TouchableHistory*) override {
     auto const* pre = step->GetPreStepPoint();
-    auto const it =
-        planes_.find(pre->GetTouchable()->GetVolume()->GetLogicalVolume());
-    if (it == planes_.end()) {
-      return false;
-    }
-    auto const& plane = it->second;
     auto* track = step->GetTrack();
 
     // A killing plane stops every track that steps into it, as FairShip's
@@ -573,7 +568,7 @@ class ScoringPlaneSD : public G4VSensitiveDetector {
     // be below ke_threshold), and including secondaries born inside the
     // plane, which never cross its surface. Geant4 applies the kill at the
     // end of this step.
-    if (plane.kill && track->GetTrackStatus() != fKillTrackAndSecondaries) {
+    if (plane_.kill && track->GetTrackStatus() != fKillTrackAndSecondaries) {
       track->SetTrackStatus(fStopAndKill);
     }
 
@@ -581,11 +576,11 @@ class ScoringPlaneSD : public G4VSensitiveDetector {
     // IsTrackEntering()): not later steps inside the plane, and not tracks
     // created inside it.
     if (pre->GetStepStatus() != fGeomBoundary ||
-        pre->GetKineticEnergy() < plane.ke_threshold) {
+        pre->GetKineticEnergy() < plane_.ke_threshold) {
       return false;
     }
 
-    auto hit = make_base_hit(step, kScoringPlaneDetectorId, plane.id);
+    auto hit = make_base_hit(step, kScoringPlaneDetectorId, plane_.id);
     hit.energy_deposit = 0;
     // This SD runs inside G4ParallelWorldProcess::PostStepDoIt, before the
     // stepping manager adds the current step to the track length, so this is
@@ -597,7 +592,7 @@ class ScoringPlaneSD : public G4VSensitiveDetector {
     // Forward along global z, the beam direction: backsplash entering from
     // downstream is recorded as a hit but not replayed. The replay starts
     // from where the track entered the plane.
-    if (plane.record_particles && pre->GetMomentum().z() > 0) {
+    if (plane_.record_particles && pre->GetMomentum().z() > 0) {
       SHiP::MCParticle at_plane;
       at_plane.pdg_code = hit.pdg_code;
       at_plane.vertex = hit.position;
@@ -612,7 +607,7 @@ class ScoringPlaneSD : public G4VSensitiveDetector {
   }
 
  private:
-  ScoringPlaneMap planes_;
+  ScoringPlaneInfo plane_;
 };
 
 /// The parallel world holding the scoring planes. Registered with the
@@ -641,12 +636,10 @@ class ScoringParallelWorld : public G4VUserParallelWorld {
   }
 
   void ConstructSD() override {
-    if (planes_.empty()) {
-      return;
-    }
-    auto* sd = new ScoringPlaneSD("ScoringPlaneSD", planes_);
-    G4SDManager::GetSDMpointer()->AddNewDetector(sd);
-    for (auto const& [lv, _] : planes_) {
+    for (auto const& [lv, info] : planes_) {
+      auto* sd =
+          new ScoringPlaneSD(std::format("ScoringPlaneSD_{}", info.id), info);
+      G4SDManager::GetSDMpointer()->AddNewDetector(sd);
       lv->SetSensitiveDetector(sd);
     }
   }

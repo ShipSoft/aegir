@@ -28,6 +28,9 @@ import sys
 import tempfile
 import time
 
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RUN_TIMEOUT_S = 3600
+
 WORKFLOW_JSONNET = {
     "gun_mt": "workflows/gun_mt_bench.jsonnet",
     "pythia8_mt": "workflows/pythia8_mt_bench.jsonnet",
@@ -35,9 +38,33 @@ WORKFLOW_JSONNET = {
 }
 
 
+def absolutize_env_paths(env, base_dir):
+    """Resolve relative entries in plugin/library search paths against base_dir."""
+    out = dict(env)
+    for var in ("PHLEX_PLUGIN_PATH", "LD_LIBRARY_PATH"):
+        val = out.get(var)
+        if not val:
+            continue
+        entries = [
+            os.path.abspath(os.path.join(base_dir, p))
+            if p and not os.path.isabs(p)
+            else p
+            for p in val.split(os.pathsep)
+        ]
+        out[var] = os.pathsep.join(entries)
+    return out
+
+
+def stage_cwd_geometry_db(run_dir, launch_cwd):
+    """Symlink ship_geometry.db from launch_cwd into run_dir if present."""
+    src = os.path.join(launch_cwd, "ship_geometry.db")
+    if os.path.isfile(src):
+        os.symlink(os.path.abspath(src), os.path.join(run_dir, "ship_geometry.db"))
+
+
 def render_jsonnet(workflow, num_events, g4_threads, pythia_threads=None):
     """Render a benchmark Jsonnet config to a temporary JSON file."""
-    jsonnet_file = WORKFLOW_JSONNET[workflow]
+    jsonnet_file = os.path.join(REPO_ROOT, WORKFLOW_JSONNET[workflow])
     ext_vars = {
         "num_events": str(num_events),
         "concurrency": str(g4_threads),
@@ -59,17 +86,23 @@ def render_jsonnet(workflow, num_events, g4_threads, pythia_threads=None):
     )
     tmp.write(result.stdout)
     tmp.close()
-    return tmp.name
+    return os.path.abspath(tmp.name)
 
 
-def run_phlex(config_json, parallelism, trace_file=None):
+def run_phlex(config_json, parallelism, trace_file=None, cwd=None, launch_cwd=None):
     """Run phlex with the given config and parallelism level."""
-    cmd = ["phlex", "-c", config_json, "-j", str(parallelism)]
-    env = os.environ.copy()
+    cmd = ["phlex", "-c", os.path.abspath(config_json), "-j", str(parallelism)]
+    env = absolutize_env_paths(os.environ, launch_cwd or os.getcwd())
     if trace_file:
         env["AEGIR_TRACE_FILE"] = trace_file
     result = subprocess.run(
-        cmd, capture_output=True, text=True, timeout=3600, env=env, check=False
+        cmd,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=RUN_TIMEOUT_S,
+        env=env,
+        check=False,
     )
     return result
 
@@ -83,56 +116,91 @@ def affinity_pool():
     return sorted(os.sched_getaffinity(0))
 
 
-def run_phlex_cohort(config_json, parallelism, g4_threads, n_copies, cpu_pool):
+def run_phlex_cohort(
+    config_json,
+    parallelism,
+    g4_threads,
+    n_copies,
+    cpu_pool,
+    work_dir=None,
+    launch_cwd=None,
+):
     """Launch n_copies phlex processes in parallel, each pinned to a
     disjoint g4_threads-wide CPU slice.
 
     Returns (results, wall_time_s) where results is a list of
-    (returncode, combined_output, trace_file_path) tuples.
+    (returncode, combined_output, trace_file_path, out_dir) tuples.
     """
     procs = []
-    base_env = os.environ.copy()
-    for i in range(n_copies):
-        cpus = cpu_pool[i * g4_threads : (i + 1) * g4_threads]
-        if not cpus:
-            break
-        cpu_list = ",".join(str(c) for c in cpus)
-        out_dir = tempfile.mkdtemp(prefix=f"cohort_p{i}_")
-        trace_file = os.path.join(out_dir, "trace.json")
-        env = dict(base_env)
-        env["AEGIR_TRACE_FILE"] = trace_file
-        cmd = [
-            "taskset",
-            "-c",
-            cpu_list,
-            "phlex",
-            "-c",
-            config_json,
-            "-j",
-            str(parallelism),
-        ]
-        proc = subprocess.Popen(
-            cmd,
-            cwd=out_dir,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        procs.append((proc, out_dir, trace_file))
+    origin_cwd = launch_cwd or os.getcwd()
+    base_env = absolutize_env_paths(os.environ, origin_cwd)
+    abs_config = os.path.abspath(config_json)
+    try:
+        for i in range(n_copies):
+            cpus = cpu_pool[i * g4_threads : (i + 1) * g4_threads]
+            if not cpus:
+                break
+            cpu_list = ",".join(str(c) for c in cpus)
+            out_dir = tempfile.mkdtemp(prefix=f"cohort_p{i}_", dir=work_dir)
+            trace_file = os.path.join(out_dir, "trace.json")
+            env = dict(base_env)
+            env["AEGIR_TRACE_FILE"] = trace_file
+            cmd = [
+                "taskset",
+                "-c",
+                cpu_list,
+                "phlex",
+                "-c",
+                abs_config,
+                "-j",
+                str(parallelism),
+            ]
+            try:
+                stage_cwd_geometry_db(out_dir, origin_cwd)
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=out_dir,
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+            except Exception:
+                shutil.rmtree(out_dir, ignore_errors=True)
+                raise
+            procs.append((proc, out_dir, trace_file))
 
-    start = time.monotonic()
-    results = []
-    for proc, out_dir, trace_file in procs:
-        try:
-            stdout, stderr = proc.communicate(timeout=3600)
-            results.append((proc.returncode, stdout + stderr, trace_file, out_dir))
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
-            results.append((-1, "", trace_file, out_dir))
-    wall_time_s = time.monotonic() - start
-    return results, wall_time_s
+        start = time.monotonic()
+        deadline = start + RUN_TIMEOUT_S
+        results = []
+        for proc, out_dir, trace_file in procs:
+            if proc.poll() is not None:
+                stdout, stderr = proc.communicate()
+                results.append((proc.returncode, stdout + stderr, trace_file, out_dir))
+                continue
+            remaining = max(0.0, deadline - time.monotonic())
+            try:
+                stdout, stderr = proc.communicate(timeout=remaining)
+                results.append((proc.returncode, stdout + stderr, trace_file, out_dir))
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                stdout, stderr = proc.communicate()
+                results.append(
+                    (-1, (stdout or "") + (stderr or ""), trace_file, out_dir)
+                )
+        wall_time_s = time.monotonic() - start
+        return results, wall_time_s
+    except BaseException:
+        for proc, out_dir, _ in procs:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+            if proc.stdout:
+                proc.stdout.close()
+            if proc.stderr:
+                proc.stderr.close()
+            shutil.rmtree(out_dir, ignore_errors=True)
+        raise
 
 
 def aggregate_cohort(cohort_results):
@@ -173,19 +241,10 @@ def aggregate_cohort_traces(cohort_results):
         try:
             with open(trace_file) as f:
                 all_events.extend(json.load(f))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"  trace parse failed ({trace_file}): {e}", file=sys.stderr)
             continue
-    if not all_events:
-        return parse_chrome_trace("/nonexistent")
-    tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115
-        mode="w", suffix=".json", delete=False, prefix="cohort_merged_"
-    )
-    json.dump(all_events, tmp)
-    tmp.close()
-    try:
-        return parse_chrome_trace(tmp.name)
-    finally:
-        os.unlink(tmp.name)
+    return parse_chrome_trace_events(all_events)
 
 
 def parse_phlex_output(text):
@@ -217,34 +276,26 @@ def parse_phlex_output(text):
 PER_EVENT_SPANS = ("simulate", "ProcessOneEvent", "flush_hits", "build_primaries")
 
 
-def parse_chrome_trace(trace_file):
-    """Aggregate per-event span durations from a Chrome Trace Event JSON.
+BLANK_TRACE_STATS = {
+    "mean_simulate_ms": "",
+    "p50_simulate_ms": "",
+    "p95_simulate_ms": "",
+    "mean_process_ms": "",
+    "p50_process_ms": "",
+    "p95_process_ms": "",
+    "mean_overhead_ms": "",
+}
+
+
+def parse_chrome_trace_events(events):
+    """Aggregate per-event span durations from parsed Chrome Trace events.
 
     Reads complete events (ph='X') in the 'g4' category and returns
     mean/median/p95 of each span's duration in milliseconds, plus the
     derived framework overhead per event (simulate - ProcessOneEvent).
     """
-    blank = {
-        "mean_simulate_ms": "",
-        "p50_simulate_ms": "",
-        "p95_simulate_ms": "",
-        "mean_process_ms": "",
-        "p50_process_ms": "",
-        "p95_process_ms": "",
-        "mean_overhead_ms": "",
-    }
-    if not trace_file or not os.path.exists(trace_file):
-        return blank
-
-    try:
-        with open(trace_file) as f:
-            trace = json.load(f)
-    except (OSError, json.JSONDecodeError) as e:
-        print(f"  trace parse failed: {e}", file=sys.stderr)
-        return blank
-
     durs_us = {name: [] for name in PER_EVENT_SPANS}
-    for ev in trace:
+    for ev in events:
         if ev.get("ph") != "X" or ev.get("cat") != "g4":
             continue
         name = ev.get("name")
@@ -252,7 +303,7 @@ def parse_chrome_trace(trace_file):
             durs_us[name].append(ev["dur"])
 
     if not durs_us["simulate"]:
-        return blank
+        return dict(BLANK_TRACE_STATS)
 
     def pct(xs, p):
         if not xs:
@@ -280,6 +331,21 @@ def parse_chrome_trace(trace_file):
         out["p95_process_ms"] = ""
         out["mean_overhead_ms"] = ""
     return out
+
+
+def parse_chrome_trace(trace_file):
+    """Aggregate per-event span durations from a Chrome Trace Event JSON file."""
+    if not trace_file or not os.path.exists(trace_file):
+        return dict(BLANK_TRACE_STATS)
+
+    try:
+        with open(trace_file) as f:
+            trace = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"  trace parse failed: {e}", file=sys.stderr)
+        return dict(BLANK_TRACE_STATS)
+
+    return parse_chrome_trace_events(trace)
 
 
 COLUMNS = [
@@ -312,6 +378,9 @@ def run_sweep(args):
     run_num = 0
     cpu_pool = affinity_pool() if args.saturate else []
     num_cores = len(cpu_pool)
+    launch_cwd = os.getcwd()
+    work_dir = os.path.abspath(args.work_dir) if args.work_dir else launch_cwd
+    os.makedirs(work_dir, exist_ok=True)
 
     for g4_t in args.g4_threads:
         for par in args.parallelism:
@@ -331,8 +400,6 @@ def run_sweep(args):
                         f"g4_threads={g4_t} parallelism={par} repeat={rep}"
                     )
 
-                trace_file = tempfile.mktemp(suffix=".json", prefix="trace_")
-
                 try:
                     config_json = render_jsonnet(
                         args.workflow,
@@ -346,42 +413,65 @@ def run_sweep(args):
 
                 try:
                     if args.saturate:
-                        cohort, wall = run_phlex_cohort(
-                            config_json, par, g4_t, n_copies, cpu_pool
-                        )
-                        metrics = aggregate_cohort(cohort)
-                        trace_stats = aggregate_cohort_traces(cohort)
-                        rc = max((r[0] for r in cohort), default=-1)
-                        row = {
-                            "workflow": args.workflow,
-                            "num_events": args.num_events,
-                            "g4_threads": g4_t,
-                            "parallelism": par,
-                            "copies": n_copies,
-                            "repeat": rep,
-                            "return_code": rc,
-                            "cpu_time_s": metrics.get("cpu_time_s", ""),
-                            "real_time_s": metrics.get("real_time_s", ""),
-                            "cohort_wall_s": f"{wall:.3f}",
-                            "cpu_efficiency_pct": metrics.get("cpu_efficiency_pct", ""),
-                            "max_rss_mb": metrics.get("max_rss_mb", ""),
-                            **trace_stats,
-                        }
-                        results.append(row)
-                        print(
-                            f"  cohort_wall={wall:.2f}s  "
-                            f"per-copy real={metrics.get('real_time_s', '?')}s  rc={rc}"
-                        )
-                        for _, _, tf, od in cohort:
-                            if os.path.exists(tf):
-                                os.unlink(tf)
-                            if os.path.exists(od):
+                        cohort = []
+                        try:
+                            cohort, wall = run_phlex_cohort(
+                                config_json,
+                                par,
+                                g4_t,
+                                n_copies,
+                                cpu_pool,
+                                work_dir=work_dir,
+                                launch_cwd=launch_cwd,
+                            )
+                            metrics = aggregate_cohort(cohort)
+                            trace_stats = aggregate_cohort_traces(cohort)
+                            rc = (
+                                next((r[0] for r in cohort if r[0] != 0), 0)
+                                if cohort
+                                else -1
+                            )
+                            row = {
+                                "workflow": args.workflow,
+                                "num_events": args.num_events,
+                                "g4_threads": g4_t,
+                                "parallelism": par,
+                                "copies": n_copies,
+                                "repeat": rep,
+                                "return_code": rc,
+                                "cpu_time_s": metrics.get("cpu_time_s", ""),
+                                "real_time_s": metrics.get("real_time_s", ""),
+                                "cohort_wall_s": f"{wall:.3f}",
+                                "cpu_efficiency_pct": metrics.get(
+                                    "cpu_efficiency_pct", ""
+                                ),
+                                "max_rss_mb": metrics.get("max_rss_mb", ""),
+                                **trace_stats,
+                            }
+                            results.append(row)
+                            print(
+                                f"  cohort_wall={wall:.2f}s  "
+                                f"per-copy real={metrics.get('real_time_s', '?')}s  rc={rc}"
+                            )
+                        finally:
+                            for _, _, _, od in cohort:
                                 shutil.rmtree(od, ignore_errors=True)
                     else:
-                        result = run_phlex(config_json, par, trace_file=trace_file)
-                        combined_output = result.stdout + result.stderr
-                        metrics = parse_phlex_output(combined_output)
-                        trace_stats = parse_chrome_trace(trace_file)
+                        with tempfile.TemporaryDirectory(
+                            prefix="bench_run_", dir=work_dir
+                        ) as run_dir:
+                            stage_cwd_geometry_db(run_dir, launch_cwd)
+                            trace_file = os.path.join(run_dir, "trace.json")
+                            result = run_phlex(
+                                config_json,
+                                par,
+                                trace_file=trace_file,
+                                cwd=run_dir,
+                                launch_cwd=launch_cwd,
+                            )
+                            combined_output = result.stdout + result.stderr
+                            metrics = parse_phlex_output(combined_output)
+                            trace_stats = parse_chrome_trace(trace_file)
 
                         row = {
                             "workflow": args.workflow,
@@ -413,7 +503,7 @@ def run_sweep(args):
                             "num_events": args.num_events,
                             "g4_threads": g4_t,
                             "parallelism": par,
-                            "copies": n_copies,
+                            "copies": 1,
                             "repeat": rep,
                             "return_code": -1,
                         }
@@ -421,14 +511,6 @@ def run_sweep(args):
                 finally:
                     if os.path.exists(config_json):
                         os.unlink(config_json)
-                    if os.path.exists(trace_file):
-                        os.unlink(trace_file)
-                    # Clean up any ROOT files from the run
-                    for f in os.listdir("."):
-                        if f.startswith(("gun_mt_", "pythia8_mt_")) and (
-                            f.endswith(".root")
-                        ):
-                            os.unlink(f)
 
     return results
 
@@ -592,6 +674,14 @@ def main():
         "--plot",
         action="store_true",
         help="Generate scaling plots (requires matplotlib)",
+    )
+    parser.add_argument(
+        "--work-dir",
+        default=None,
+        help=(
+            "Parent directory for temporary per-run working directories "
+            "(default: current working directory, keeping ROOT outputs off /tmp tmpfs)"
+        ),
     )
     parser.add_argument(
         "--saturate",

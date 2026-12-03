@@ -461,7 +461,7 @@ add_test(NAME geomodel_copy_numbers COMMAND geomodel_copy_number_test)
 
 # check_id_depths() on Geant4 replicas, which a GeoModel conversion may or
 # may not produce: copies of a replica above or below the id level read the
-# same id, and a replica at the id level is left unchecked.
+# same id, and a replica at the id level is checked across its indices.
 add_executable(geometry_node_id_test tests/geometry_node_id_test.cpp)
 target_link_libraries(geometry_node_id_test PRIVATE ${Geant4_LIBRARIES})
 target_include_directories(
@@ -478,3 +478,12 @@ target_include_directories(
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 add_test(NAME record_mode COMMAND record_mode_test)
+
+# Track index and hit-ancestry pruning on hand-built events without Geant4.
+add_executable(track_index_test tests/track_index_test.cpp)
+target_link_libraries(track_index_test PRIVATE SHiP::SHiPDataModel)
+target_include_directories(
+    track_index_test
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+add_test(NAME track_index COMMAND track_index_test)

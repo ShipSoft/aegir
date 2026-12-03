@@ -10,7 +10,9 @@
 #   - the `skip` offset starts at the requested entry and processes exactly the
 #     requested number of events, serving the correct entries,
 #   - a `product` naming a field the file does not have, or one that does not
-#     hold MCParticles, fails clearly.
+#     hold MCParticles, fails clearly,
+#   - requesting more events than remain in the file (n_entries - skip) fails
+#     loudly with an input exhaustion error.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
 set -euo pipefail
 
@@ -191,5 +193,27 @@ expect_bad_product no_such_field "$workdir/input.root" \
 expect_bad_product sim_particles "$workdir/g4_mc.root" \
   "field 'sim_particles' of '$workdir/g4_mc.root' is not a std::vector<SHiP::MCParticle>"
 
+# 8. Requesting more events than remain in the file (n_entries - skip) must
+#    fail loudly with an exhaustion error instead of emitting empty events.
+expect_exhausted() {
+  local label=$1 events=$2 skip_val=$3 out
+  if out=$(phlex -c <(jsonnet \
+    --ext-str events="$events" --ext-str skip="$skip_val" \
+    --ext-str infile="$workdir/input.root" \
+    --ext-str simout="$workdir/exhaust_${label}.root" \
+    --ext-str histo="$workdir/exhaust_${label}_valid.root" \
+    "$workdir/read.jsonnet") 2>&1); then
+    echo "exhaustion ($label): the job should have failed"
+    exit 1
+  fi
+  grep -qF "file_source: input exhausted" <<<"$out" || {
+    echo "exhaustion ($label): unexpected error"
+    echo "$out"
+    exit 1
+  }
+}
+expect_exhausted past_end $((n + 1)) 0
+expect_exhausted past_end_with_skip $((nread + 1)) "$skip"
+
 echo "file_source round-trip passed: count helper, read-all, skip offset,"
-echo "Geant4 re-simulation and the bad product errors all correct"
+echo "Geant4 re-simulation, bad product errors, and exhaustion all correct"

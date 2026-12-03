@@ -275,6 +275,14 @@ add_test(
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/physics_list_failure.sh
 )
 
+# Geometry provider path validation: missing GDML files fail cleanly at config
+# time, and GeoModel DB fallback only consults SHIPGEOMETRY_ROOT when set and
+# non-empty.
+add_test(
+    NAME geometry_provider_validation
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/geometry_provider_validation.sh
+)
+
 # Generator stage: the generator products carry the job's stage, including a
 # `phlex --stage` override. stage_probe is a test-only plugin (not installed)
 # that requires them from a given stage.

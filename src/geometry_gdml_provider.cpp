@@ -12,11 +12,13 @@
 // an ordinary id.
 
 #include <G4GDMLParser.hh>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "geometry_node_id.hpp"
@@ -73,6 +75,12 @@ PHLEX_REGISTER_PROVIDERS(s, config) {
   using namespace phlex;
 
   auto const gdml_file = config.get<std::string>("gdml_file");
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(gdml_file, ec)) {
+    auto const reason = ec ? ec.message() : "not a regular file";
+    throw std::runtime_error("geometry_gdml_provider: cannot use GDML file '" +
+                             gdml_file + "': " + reason);
+  }
   auto sv = SHiP::aegir::read_sensitive_volumes(config);
   auto const from_geomodel = config.get<bool>("from_geomodel", false);
 

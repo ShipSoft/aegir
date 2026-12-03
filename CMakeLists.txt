@@ -39,24 +39,38 @@ find_package(Geant4 REQUIRED)
 # Pythia8 has no CMake config; create an imported target from pythia8-config
 find_program(PYTHIA8_CONFIG pythia8-config REQUIRED)
 execute_process(
-    COMMAND ${PYTHIA8_CONFIG} --prefix
-    OUTPUT_VARIABLE PYTHIA8_PREFIX
+    COMMAND ${PYTHIA8_CONFIG} --libdir
+    OUTPUT_VARIABLE PYTHIA8_LIBDIR
     OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY
 )
-if(NOT PYTHIA8_PREFIX OR NOT EXISTS "${PYTHIA8_PREFIX}/include")
+execute_process(
+    COMMAND ${PYTHIA8_CONFIG} --includedir
+    OUTPUT_VARIABLE PYTHIA8_INCLUDEDIR
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY
+)
+set(PYTHIA8_LIBRARY
+    "${PYTHIA8_LIBDIR}/libpythia8${CMAKE_SHARED_LIBRARY_SUFFIX}"
+)
+if(NOT PYTHIA8_LIBDIR OR NOT EXISTS "${PYTHIA8_LIBRARY}")
     message(
         FATAL_ERROR
-        "pythia8-config --prefix returned '${PYTHIA8_PREFIX}', which is not a Pythia8 installation"
+        "pythia8-config --libdir returned '${PYTHIA8_LIBDIR}', but '${PYTHIA8_LIBRARY}' does not exist"
+    )
+endif()
+if(NOT PYTHIA8_INCLUDEDIR OR NOT IS_DIRECTORY "${PYTHIA8_INCLUDEDIR}")
+    message(
+        FATAL_ERROR
+        "pythia8-config --includedir returned '${PYTHIA8_INCLUDEDIR}', which is not a directory"
     )
 endif()
 add_library(Pythia8::Pythia8 SHARED IMPORTED)
 set_target_properties(
     Pythia8::Pythia8
     PROPERTIES
-        IMPORTED_LOCATION
-            "${PYTHIA8_PREFIX}/lib/libpythia8${CMAKE_SHARED_LIBRARY_SUFFIX}"
-        INTERFACE_INCLUDE_DIRECTORIES "${PYTHIA8_PREFIX}/include"
+        IMPORTED_LOCATION "${PYTHIA8_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${PYTHIA8_INCLUDEDIR}"
 )
 
 find_path(Random123_INCLUDE_DIR Random123/philox.h REQUIRED)

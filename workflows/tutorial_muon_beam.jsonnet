@@ -57,11 +57,11 @@ local seed = 12345;
     },
   },
 
-  // ── Sources ────────────────────────────────────────────────────────────
-  // Sources provide the inputs to the job: the magnetic field, the detector
-  // geometry and the particles to simulate. The `cpp` key names the plugin
-  // that does the work; the other keys are that plugin's settings.
-  sources: {
+  // ── Resources ──────────────────────────────────────────────────────────
+  // Resources are shared by every event: the magnetic field and the
+  // detector geometry. The `cpp` key names the plugin that does the work;
+  // the other keys are that plugin's settings.
+  resources: {
     // No magnetic field, so the muons travel in straight lines.
     // (lib.libsonnet: lib.null_field. See "Things to try" at the end for
     // switching a field on.)
@@ -77,7 +77,11 @@ local seed = 12345;
     // (lib.libsonnet: lib.builtin_geometry. For the full SHiP detector, see
     // lib.geomodel_geometry.)
     geometry: { cpp: 'geometry_builtin_provider' },
+  },
 
+  // ── Sources ────────────────────────────────────────────────────────────
+  // Sources provide the particles to simulate, set up the same way.
+  sources: {
     // The particle gun creates one particle per event.
     // (lib.libsonnet: lib.pencil_gun is a similar, ready-made beam.)
     gun: {
@@ -140,7 +144,7 @@ local seed = 12345;
 //     out into a cone.
 //   - Move the start point with `offset_x` and `offset_y`; above 50 mm the
 //     muons miss the tungsten block.
-//   - Replace the field source with lib.world_field_05T_y, a uniform
+//   - Replace the field resource with lib.world_field_05T_y, a uniform
 //     0.5 T field along y (add `local lib = import 'lib.libsonnet';` at the
 //     top), and watch the muons bend in x. μ− and μ+ bend opposite ways.
 //   - Raise `n_events` for more statistics.

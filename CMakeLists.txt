@@ -252,6 +252,15 @@ add_test(
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/pythia_exhaustion.sh
 )
 
+# Generator validation: invalid parameters for pythia8_source,
+# fixed_target_source, particle_gun_source, and pythia8_benchmark fail cleanly.
+add_test(
+    NAME generator_validation
+    COMMAND
+        ${CMAKE_CURRENT_SOURCE_DIR}/scripts/generator_validation.sh
+        $<TARGET_FILE:pythia8_benchmark>
+)
+
 # file_source round-trip: write an RNTuple, read it back through file_source +
 # Geant4, and check the count helper, read-all, the skip offset, the
 # re-simulation, and the errors for a missing or non-MCParticle product.
@@ -383,3 +392,13 @@ target_include_directories(
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 add_test(NAME geometry_node_ids COMMAND geometry_node_id_test)
+
+# Mother-index remapping: in-place compaction of mother lists preserves
+# surviving mothers in order, drops missing/out-of-range entries, and maintains
+# mother_id == mothers.front().
+add_executable(mother_remap_test tests/mother_remap_test.cpp)
+target_include_directories(
+    mother_remap_test
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+add_test(NAME mother_remap COMMAND mother_remap_test)

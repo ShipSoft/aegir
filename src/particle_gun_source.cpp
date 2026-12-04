@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <numbers>
+#include <stdexcept>
 #include <vector>
 
 #include "hepmc_status.hpp"
@@ -35,7 +36,19 @@ class ParticleGun {
         p_max_{p_max},
         max_theta_{max_theta},
         vertex_{vertex},
-        seed_{seed} {}
+        seed_{seed} {
+    if (!(p_min_ >= SHiP::Momentum::zero())) {
+      throw std::invalid_argument("particle_gun_source: p_min must be >= 0");
+    }
+    if (!(p_max_ >= p_min_)) {
+      throw std::invalid_argument(
+          "particle_gun_source: p_max must be >= p_min");
+    }
+    if (!(max_theta_ >= SHiP::Angle::zero())) {
+      throw std::invalid_argument(
+          "particle_gun_source: max_theta must be >= 0");
+    }
+  }
 
   std::vector<SHiP::MCParticle> generate(phlex::data_cell_index const& id) {
     auto event_number = static_cast<std::uint32_t>(id.number());
@@ -51,14 +64,14 @@ class ParticleGun {
     double const theta =
         rng.uniform(0.0, max_theta_.numerical_value_in(su::rad));
     double const phi = rng.uniform(0.0, 2.0 * std::numbers::pi);
+    double const pt = p * std::sin(theta);
 
     SHiP::MCParticle mc;
     mc.pdg_code = pdg_;
     SHiP::view::set_vertex(mc, vertex_);
     SHiP::view::set_momentum(
-        mc, SHiP::vec_of<SHiP::Momentum>({p * std::sin(theta) * std::cos(phi),
-                                          p * std::sin(theta) * std::sin(phi),
-                                          p * std::cos(theta)}));
+        mc, SHiP::vec_of<SHiP::Momentum>(
+                {pt * std::cos(phi), pt * std::sin(phi), p * std::cos(theta)}));
     // Assume massless, E = |p|c (good enough for muons at high p).
     SHiP::view::set_energy(mc, (p * su::GeV_per_c * su::c).in(su::GeV));
     SHiP::view::set_time(mc, SHiP::Time::zero());

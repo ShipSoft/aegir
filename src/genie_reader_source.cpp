@@ -11,6 +11,7 @@
 // libraries, so event generation stays decoupled from the aegir build; see
 // docs/genie.md for how to produce the input files.
 
+#include <TBranch.h>
 #include <TLeaf.h>
 #include <TTree.h>
 #include <spdlog/spdlog.h>
@@ -22,6 +23,8 @@
 #include <SHiP/QuantityView.hpp>
 #include <SHiP/Units.hpp>
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -32,6 +35,7 @@
 
 #include "hepmc_status.hpp"
 #include "mc_particle_source.hpp"
+#include "mother_remap.hpp"
 #include "record_mode.hpp"
 
 namespace {
@@ -81,33 +85,9 @@ static_assert(genie_status_to_hepmc(2) <= SHiP::aegir::hepmc::intermediate_max);
 static_assert(genie_status_to_hepmc(16) <=
               SHiP::aegir::hepmc::intermediate_max);
 
-// Remap mother indices from the full StdHep record to the emitted collection.
-// Mothers that were not themselves written out are dropped rather than
-// recorded as -1, which the data model reserves for mother_id alone; mother_id
-// is then the first survivor, keeping it equal to mothers.front(). Under
-// record_mode::final_state most mothers disappear, since the neutrino, the
-// struck nucleus and the intermediate states are not final state.
-void remap_mothers(std::vector<SHiP::MCParticle>& particles,
-                   std::vector<int> const& out_index, int n) {
-  for (auto& mc : particles) {
-    std::vector<std::int32_t> mapped;
-    mapped.reserve(mc.mothers.size());
-    for (auto const m : mc.mothers) {
-      if (m < 0 || m >= n) {
-        continue;
-      }
-      if (auto const out = out_index[static_cast<std::size_t>(m)]; out >= 0) {
-        mapped.push_back(out);
-      }
-    }
-    mc.mothers = std::move(mapped);
-    mc.mother_id = mc.mothers.empty() ? -1 : mc.mothers.front();
-  }
-}
-
-// Stock gntpc caps the StdHep arrays at 250 particles (kNPmax); the actual
-// buffer size is taken from the file in case it was produced with a larger
-// cap.
+// Stock gntpc caps the StdHep arrays at 250 particles (kNPmax); buffers are
+// sized up front to max(kDefaultMaxParticles, StdHepN leaf GetMaximum()) and
+// any entry exceeding the stored count-leaf maximum is rejected.
 constexpr int kDefaultMaxParticles = 250;
 
 class GenieReaderSource {
@@ -126,64 +106,60 @@ class GenieReaderSource {
       throw std::runtime_error("genie_reader_source: no TTree '" + tree_name +
                                "' in '" + file + "'");
     }
+    n_entries_ = tree_->GetEntries();
 
-    // The StdHep branches are variable-length arrays indexed by StdHepN; size
-    // the buffers from the count leaf's file-wide maximum so GetEntry can
-    // never write past them.
-    int capacity = kDefaultMaxParticles;
-    if (auto const* leaf = tree_->GetLeaf("StdHepPdg")) {
-      if (auto const* count = leaf->GetLeafCount()) {
-        capacity = std::max(capacity, static_cast<int>(count->GetMaximum()));
-      }
-    }
-    pdg_.resize(capacity);
-    status_.resize(capacity);
-    first_mother_.resize(capacity);
-    // -1 is GENIE's "no mother", so an absent StdHepLm branch reads as "no
-    // second mother" for every entry rather than as index 0.
-    last_mother_.assign(static_cast<std::size_t>(capacity), -1);
-    p4_.resize(4 * static_cast<std::size_t>(capacity));
-
+    // Individual TBranch::GetEntry() reads are used instead of TTreeReaderArray
+    // because ROOT 6.42's TTreeReaderArray<double>::GetSize() reports only the
+    // outer dimension StdHepN rather than 4 * StdHepN for the 2D variable-
+    // length branch StdHepP4[StdHepN][4]. Reading StdHepN first lets us reject
+    // any entry exceeding the count leaf's stored maximum (which ROOT's
+    // ReadBasket would otherwise silently clamp), and lets generate_header()
+    // read only EvtWght/EvtNum without touching the large StdHep arrays.
     tree_->SetBranchStatus("*", false);
-    enable_branch("EvtVtx", vtx_);
-    enable_branch("StdHepN", &n_particles_);
-    enable_branch("StdHepPdg", pdg_.data());
-    enable_branch("StdHepStatus", status_.data());
-    enable_branch("StdHepFm", first_mother_.data());
+    b_n_particles_ = enable_fixed_branch("StdHepN", &n_particles_, 1);
+    b_vtx_ = enable_fixed_branch("EvtVtx", vtx_.data(), 4);
+
+    TLeaf const* const n_leaf = b_n_particles_->GetLeaf("StdHepN");
+    count_max_ = n_leaf->GetMaximum();
+    auto const capacity =
+        static_cast<std::size_t>(std::max(kDefaultMaxParticles, count_max_));
+    allocate_buffers(capacity, tree_->GetBranch("StdHepLm") != nullptr);
+
+    b_pdg_ = enable_particle_array("StdHepPdg", pdg_.data(), n_leaf, 1);
+    b_status_ =
+        enable_particle_array("StdHepStatus", status_.data(), n_leaf, 1);
+    b_first_mother_ =
+        enable_particle_array("StdHepFm", first_mother_.data(), n_leaf, 1);
     // The second mother, where GENIE recorded one. Bound only if present:
-    // rootracker files written by older gntpc versions lack it, and the
-    // buffer's -1 default then reads as "single mother" throughout.
-    if (tree_->GetBranch("StdHepLm")) {
-      bind_branch("StdHepLm", last_mother_.data());
+    // rootracker files written by older gntpc versions lack it.
+    if (tree_->GetBranch("StdHepLm") != nullptr) {
+      b_last_mother_ =
+          enable_particle_array("StdHepLm", last_mother_.data(), n_leaf, 1);
     }
-    enable_branch("StdHepP4", p4_.data());
+    b_p4_ = enable_particle_array("StdHepP4", p4_.data(), n_leaf, 4);
+
     // Event-level provenance for the EventHeader. Optional: files produced
     // without these branches keep the unweighted defaults (weight 1.0, id -1)
     // and are warned about.
-    enable_optional_branch("EvtWght", &weight_);
-    enable_optional_branch("EvtNum", &evt_num_);
+    b_weight_ = enable_optional_scalar("EvtWght", &weight_);
+    b_evt_num_ = enable_optional_scalar("EvtNum", &evt_num_);
   }
 
   std::vector<SHiP::MCParticle> generate(phlex::data_cell_index const& id) {
     auto const entry = first_entry_ + static_cast<long long>(id.number());
+    require_in_range(entry);
 
     std::vector<SHiP::MCParticle> particles;
     std::vector<int> out_index;
-    int n = 0;
     {
       // The mc_particles and event_header providers become separate phlex nodes
-      // that may run concurrently; the TTree and its shared branch buffers are
-      // not thread-safe, so io_mutex_ serialises every read. Copy the particle
+      // that may run concurrently; the TTree and its branch buffers are not
+      // thread-safe, so io_mutex_ serialises every read. Copy the particle
       // record out of the buffers before releasing the lock.
       std::scoped_lock const lock{io_mutex_};
-      require_in_range(entry);
-      load_entry(entry);
-
-      n = n_particles_;
-      if (n < 0 || std::cmp_greater(n, pdg_.size())) {
-        throw std::runtime_error("genie_reader_source: corrupt entry " +
-                                 std::to_string(entry) +
-                                 ": StdHepN = " + std::to_string(n));
+      int const n = read_particle_entry(entry);
+      if (n == 0) {
+        return particles;
       }
 
       // The interaction vertex is per event (EvtVtx, SI units); the
@@ -200,84 +176,164 @@ class GenieReaderSource {
       out_index.assign(static_cast<std::size_t>(n), -1);
 
       for (int i = 0; i < n; ++i) {
+        auto const idx = static_cast<std::size_t>(i);
         if (record_ == SHiP::aegir::record_mode::final_state &&
-            status_[i] != kStableFinalState) {
+            status_[idx] != kStableFinalState) {
           continue;
         }
-
-        out_index[static_cast<std::size_t>(i)] =
-            static_cast<int>(particles.size());
-
-        SHiP::MCParticle mc;
-        mc.pdg_code = pdg_[static_cast<std::size_t>(i)];
-        SHiP::view::set_vertex(mc, vertex);
-        // The rootracker "GeV" four-momentum columns are natural units: the
-        // spatial components are momenta, GeV/c.
-        SHiP::view::set_momentum(
-            mc, {p4(i, 0) * su::GeV_per_c, p4(i, 1) * su::GeV_per_c,
-                 p4(i, 2) * su::GeV_per_c});
-        SHiP::view::set_energy(mc, p4(i, 3) * su::GeV);
-        SHiP::view::set_time(mc, time);
-        mc.status = genie_status_to_hepmc(status_[i]);
-        // StdHep record indices for now; remapped below, once out_index is
-        // complete. GENIE gives a first and an optional second mother, which
-        // it uses as two distinct parents rather than as the endpoints of a
-        // range, so both are kept verbatim.
-        auto const fm = first_mother_[static_cast<std::size_t>(i)];
-        auto const lm = last_mother_[static_cast<std::size_t>(i)];
-        if (fm >= 0) {
-          mc.mothers.push_back(fm);
-        }
-        if (lm >= 0 && lm != fm) {
-          mc.mothers.push_back(lm);
-        }
-        particles.push_back(mc);
+        out_index[idx] = static_cast<int>(particles.size());
+        particles.push_back(build_particle(idx, vertex, time));
       }
     }
 
     // Operates on local vectors only, so it needs no lock.
-    remap_mothers(particles, out_index, n);
+    SHiP::aegir::remap_mothers_in_place(particles, out_index);
     return particles;
   }
 
   SHiP::EventHeader generate_header(phlex::data_cell_index const& id) {
     auto const entry = first_entry_ + static_cast<long long>(id.number());
-    std::scoped_lock const lock{io_mutex_};
     require_in_range(entry);
-    load_entry(entry);
-    // weight_/evt_num_ keep their defaults (1.0 / -1) when the optional
-    // EvtWght/EvtNum branches are absent from the file.
+    if (b_weight_ == nullptr && b_evt_num_ == nullptr) {
+      return SHiP::EventHeader{};
+    }
+    std::scoped_lock const lock{io_mutex_};
+    if (b_weight_ != nullptr) {
+      read_branch(b_weight_, entry);
+    }
+    if (b_evt_num_ != nullptr) {
+      read_branch(b_evt_num_, entry);
+    }
+    // weight_/evt_num_ keep their defaults (1.0 / -1) for any absent branch.
     return SHiP::EventHeader{
         .weight = weight_,
         .original_event_id = static_cast<std::int64_t>(evt_num_)};
   }
 
  private:
-  template <typename T>
-  void enable_branch(std::string const& name, T* address) {
-    if (!tree_->GetBranch(name.c_str())) {
-      throw std::runtime_error("genie_reader_source: branch '" + name +
-                               "' missing from '" + file_name_ +
-                               "' — is this a rootracker file (gntpc -f "
-                               "rootracker)?");
+  void allocate_buffers(std::size_t capacity, bool has_last_mother) {
+    pdg_.resize(capacity);
+    status_.resize(capacity);
+    first_mother_.resize(capacity);
+    if (has_last_mother) {
+      last_mother_.resize(capacity);
     }
-    bind_branch(name.c_str(), address);
+    p4_.resize(4 * capacity);
   }
 
-  // Like enable_branch but tolerates a missing branch, leaving *address at its
-  // caller-supplied default. Used for the optional event-header provenance.
-  // Warns, so that a run reporting weight 1.0 because the file says so is
-  // distinguishable from one where the weight was simply not found.
+  // Read only the particle branches for `entry`. Caller must hold io_mutex_.
+  int read_particle_entry(long long entry) {
+    read_branch(b_n_particles_, entry);
+    int const n = n_particles_;
+    if (n < 0 || n > count_max_ || std::cmp_greater(n, pdg_.size())) {
+      throw std::runtime_error(
+          "genie_reader_source: corrupt entry " + std::to_string(entry) +
+          ": StdHepN = " + std::to_string(n) + " (valid range [0, " +
+          std::to_string(count_max_) + "])");
+    }
+    read_branch(b_vtx_, entry);
+    if (n == 0) {
+      return 0;
+    }
+    read_branch(b_pdg_, entry);
+    read_branch(b_status_, entry);
+    read_branch(b_first_mother_, entry);
+    if (b_last_mother_ != nullptr) {
+      read_branch(b_last_mother_, entry);
+    }
+    read_branch(b_p4_, entry);
+    return n;
+  }
+
+  SHiP::MCParticle build_particle(std::size_t idx,
+                                  SHiP::Vec3<SHiP::Length> const& vertex,
+                                  SHiP::Time const& time) const {
+    SHiP::MCParticle mc;
+    mc.pdg_code = pdg_[idx];
+    SHiP::view::set_vertex(mc, vertex);
+    // The rootracker "GeV" four-momentum columns are natural units: the
+    // spatial components are momenta, GeV/c.
+    SHiP::view::set_momentum(
+        mc, {p4(idx, 0) * su::GeV_per_c, p4(idx, 1) * su::GeV_per_c,
+             p4(idx, 2) * su::GeV_per_c});
+    SHiP::view::set_energy(mc, p4(idx, 3) * su::GeV);
+    SHiP::view::set_time(mc, time);
+    mc.status = genie_status_to_hepmc(status_[idx]);
+    // StdHep record indices for now; remapped once out_index is complete.
+    // GENIE gives a first and an optional second mother, which it uses as two
+    // distinct parents rather than as the endpoints of a range, so both are
+    // kept verbatim.
+    auto const fm = first_mother_[idx];
+    if (fm >= 0) {
+      mc.mothers.push_back(fm);
+    }
+    if (b_last_mother_ != nullptr) {
+      auto const lm = last_mother_[idx];
+      if (lm >= 0 && lm != fm) {
+        mc.mothers.push_back(lm);
+      }
+    }
+    return mc;
+  }
+
   template <typename T>
-  void enable_optional_branch(char const* name, T* address) {
-    if (!tree_->GetBranch(name)) {
+  TBranch* enable_fixed_branch(char const* name, T* address, int expected_len) {
+    TBranch* const branch = require_branch(name);
+    TLeaf const* const leaf = branch->GetLeaf(name);
+    if (leaf == nullptr || leaf->GetLeafCount() != nullptr ||
+        leaf->GetLenStatic() != expected_len) {
+      throw std::runtime_error("genie_reader_source: branch '" +
+                               std::string{name} + "' in '" + file_name_ +
+                               "' does not have the expected rootracker "
+                               "layout");
+    }
+    bind_branch(name, address);
+    return branch;
+  }
+
+  template <typename T>
+  TBranch* enable_particle_array(char const* name, T* address,
+                                 TLeaf const* count_leaf,
+                                 int expected_static_len) {
+    TBranch* const branch = require_branch(name);
+    TLeaf const* const leaf = branch->GetLeaf(name);
+    if (leaf == nullptr || leaf->GetLeafCount() != count_leaf ||
+        leaf->GetLenStatic() != expected_static_len) {
+      throw std::runtime_error("genie_reader_source: branch '" +
+                               std::string{name} + "' in '" + file_name_ +
+                               "' does not have the expected rootracker "
+                               "layout");
+    }
+    bind_branch(name, address);
+    return branch;
+  }
+
+  // Like enable_fixed_branch(..., 1) but tolerates a missing branch, leaving
+  // *address at its caller-supplied default. Used for optional event-header
+  // provenance. Warns, so that a run reporting weight 1.0 because the file
+  // says so is distinguishable from one where the weight was simply not found.
+  template <typename T>
+  TBranch* enable_optional_scalar(char const* name, T* address) {
+    if (tree_->GetBranch(name) == nullptr) {
       spdlog::warn(
           "genie_reader_source: '{}' has no '{}' branch — the EventHeader "
           "keeps its default",
           file_name_, name);
-      return;
+      return nullptr;
     }
-    bind_branch(name, address);
+    return enable_fixed_branch(name, address, 1);
+  }
+
+  TBranch* require_branch(char const* name) const {
+    TBranch* const branch = tree_->GetBranch(name);
+    if (branch == nullptr) {
+      throw std::runtime_error("genie_reader_source: branch '" +
+                               std::string{name} + "' missing from '" +
+                               file_name_ +
+                               "' — is this a rootracker file (gntpc -f "
+                               "rootracker)?");
+    }
+    return branch;
   }
 
   // Enable a branch and point it at our buffer. SetBranchAddress answers with
@@ -296,13 +352,12 @@ class GenieReaderSource {
     }
   }
 
-  // Load an entry into the shared branch buffers, skipping the read when it is
-  // already resident so the mc_particles and event_header providers do not each
-  // re-read the (large) StdHep arrays. Caller must hold io_mutex_.
-  void load_entry(long long entry) {
-    if (entry != loaded_entry_) {
-      tree_->GetEntry(entry);
-      loaded_entry_ = entry;
+  void read_branch(TBranch* branch, long long entry) const {
+    if (branch->GetEntry(entry) <= 0) {
+      throw std::runtime_error("genie_reader_source: failed to read branch '" +
+                               std::string{branch->GetName()} + "' at entry " +
+                               std::to_string(entry) + " in '" + file_name_ +
+                               "'");
     }
   }
 
@@ -312,20 +367,18 @@ class GenieReaderSource {
                                std::to_string(entry) + " requested from '" +
                                file_name_ + "'");
     }
-    if (entry >= tree_->GetEntries()) {
+    if (entry >= n_entries_) {
       throw std::runtime_error(
           "genie_reader_source: input exhausted — the workflow requested "
           "entry " +
           std::to_string(entry) + " but '" + file_name_ + "' holds only " +
-          std::to_string(tree_->GetEntries()) +
+          std::to_string(n_entries_) +
           " events. Reduce the driver's event count or provide a larger "
           "file.");
     }
   }
 
-  double p4(int i, int k) const {
-    return p4_[4 * static_cast<std::size_t>(i) + static_cast<std::size_t>(k)];
-  }
+  double p4(std::size_t i, std::size_t k) const { return p4_[(4 * i) + k]; }
 
   std::string file_name_;
   long long first_entry_;
@@ -334,9 +387,22 @@ class GenieReaderSource {
   // file for lazy basket reads, so it must be destroyed before file_.
   std::unique_ptr<RFile> file_;
   std::unique_ptr<TTree> tree_;
+  long long n_entries_ = 0;
 
+  // Non-owning branch pointers into tree_.
+  TBranch* b_n_particles_ = nullptr;
+  TBranch* b_vtx_ = nullptr;
+  TBranch* b_pdg_ = nullptr;
+  TBranch* b_status_ = nullptr;
+  TBranch* b_first_mother_ = nullptr;
+  TBranch* b_last_mother_ = nullptr;
+  TBranch* b_p4_ = nullptr;
+  TBranch* b_weight_ = nullptr;
+  TBranch* b_evt_num_ = nullptr;
+
+  int count_max_ = 0;
   int n_particles_ = 0;
-  double vtx_[4] = {0, 0, 0, 0};  // x, y, z, t (SI: m, s)
+  std::array<double, 4> vtx_{};  // x, y, z, t (SI: m, s)
   std::vector<int> pdg_;
   std::vector<int> status_;
   std::vector<int> first_mother_;
@@ -349,10 +415,8 @@ class GenieReaderSource {
   int evt_num_ = -1;
 
   // Serialises TTree access across the concurrent mc_particles and event_header
-  // provider nodes; loaded_entry_ tracks which entry is resident in the shared
-  // buffers to avoid a redundant re-read by the second provider.
+  // provider nodes.
   std::mutex io_mutex_;
-  long long loaded_entry_ = -1;
 };
 
 }  // namespace

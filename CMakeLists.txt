@@ -173,7 +173,7 @@ aegir_add_plugin(
 
 aegir_add_plugin(
     genie_reader_source
-    LIBS SHiP::DataModel SHiP::Units ROOT::RIO ROOT::Tree
+    LIBS SHiP::DataModel SHiP::Units ROOT::RIO ROOT::Tree spdlog::spdlog
 )
 
 # Standalone Pythia8 benchmark (no Phlex dependency)
@@ -262,11 +262,19 @@ add_test(
 )
 
 # file_source round-trip: write an RNTuple, read it back through file_source +
-# Geant4, and check the count helper, read-all, the skip offset, the
+# Geant4, and check the count helper, read-all, the skip offset, exhaustion, the
 # re-simulation, and the errors for a missing or non-MCParticle product.
 add_test(
     NAME file_source_roundtrip
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/file_source_roundtrip.sh
+)
+
+# genie_reader_source round-trip: synthetic rootracker trees exercising full
+# and final_state modes, StdHepN > 250, StdHepN = 0, missing optional branches,
+# open/branch errors, and input exhaustion.
+add_test(
+    NAME genie_reader_roundtrip
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/genie_reader_roundtrip.sh
 )
 
 # Event header round-trip: file_source must publish the header stored in the

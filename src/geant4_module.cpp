@@ -97,18 +97,21 @@ using SHiP::aegir::g4::ConfigurableDetectorConstruction;
 using SHiP::aegir::g4::EnergyCutAction;
 using SHiP::aegir::g4::EnergyCutStackingAction;
 using SHiP::aegir::g4::find_track;
+using SHiP::aegir::g4::kMaxPreReserve;
+using SHiP::aegir::g4::kMaxTrackIndexCapacity;
 using SHiP::aegir::g4::kScoringWorldName;
 using SHiP::aegir::g4::persist_ancestry;
 using SHiP::aegir::g4::prune_to_hit_ancestry;
+using SHiP::aegir::g4::release_buffer;
 using SHiP::aegir::g4::ScoringPlaneConfig;
 using SHiP::aegir::g4::ScoringShape;
 using SHiP::aegir::g4::SDMode;
+using SHiP::aegir::g4::take_compact;
 using SHiP::aegir::g4::tl_hits;
 using SHiP::aegir::g4::tl_lineage;
-using SHiP::aegir::g4::tl_lineage_map;
 using SHiP::aegir::g4::tl_particles;
 using SHiP::aegir::g4::tl_recorded_tracks;
-using SHiP::aegir::g4::tl_track_map;
+using SHiP::aegir::g4::tl_track_index;
 using SHiP::aegir::g4::TrackingAction;
 using SHiP::aegir::g4::validate_scoring_planes;
 
@@ -140,7 +143,9 @@ thread_local std::unordered_map<int, G4ParticleDefinition*> tl_pdg_cache;
 
 // Moving the results out of tl_hits/tl_particles donates their buffers, so
 // without a reserve every event regrows the vectors from zero capacity.
-// Track per-thread high-water marks and pre-reserve to that size.
+// Track per-thread high-water marks (capped by kMaxPreReserve so a single
+// outlier shower cannot pin oversized buffers forever) and pre-reserve to that
+// size.
 thread_local std::size_t tl_hits_hwm = 0;
 thread_local std::size_t tl_particles_hwm = 0;
 
@@ -325,10 +330,15 @@ class Geant4Sim {
 
     tl_hits.clear();
     tl_particles.clear();
-    tl_track_map.clear();
+    tl_track_index.clear();
+    if (tl_track_index.capacity() > kMaxTrackIndexCapacity) {
+      tl_track_index.release();
+    }
     tl_recorded_tracks.clear();
     tl_lineage.clear();
-    tl_lineage_map.clear();
+    if (tl_lineage.capacity() > kMaxPreReserve) {
+      release_buffer(tl_lineage);
+    }
     tl_hits.reserve(tl_hits_hwm);
     tl_particles.reserve(std::max(tl_particles_hwm, particles->size()));
 
@@ -433,7 +443,7 @@ class Geant4Sim {
     state_mgr->SetNewState(G4State_GeomClosed);
 
     // Both before keep_hit_ancestry prunes tl_particles, which would leave
-    // tl_track_map pointing at the wrong entries.
+    // tl_track_index pointing at the wrong entries.
     auto plane_particles =
         record_plane_particles(*event, primary_sources, *particles);
     persist_ancestry(tl_recorded_tracks);
@@ -445,13 +455,15 @@ class Geant4Sim {
       AEGIR_TRACE_EVENT("g4", "flush_hits");
       AEGIR_TRACE_COUNTER("g4", "hits", tl_hits.size());
       AEGIR_TRACE_COUNTER("g4", "particles", tl_particles.size());
-      tl_hits_hwm = std::max(tl_hits_hwm, tl_hits.size());
-      tl_particles_hwm = std::max(tl_particles_hwm, tl_particles.size());
+      tl_hits_hwm =
+          std::min(kMaxPreReserve, std::max(tl_hits_hwm, tl_hits.size()));
+      tl_particles_hwm = std::min(
+          kMaxPreReserve, std::max(tl_particles_hwm, tl_particles.size()));
       if (cfg_.keep_hit_ancestry) {
-        prune_to_hit_ancestry(tl_particles, tl_hits);
+        prune_to_hit_ancestry(tl_particles, tl_hits, tl_track_index);
       }
-      result.hits = std::move(tl_hits);
-      result.particles = std::move(tl_particles);
+      result.hits = take_compact(tl_hits);
+      result.particles = take_compact(tl_particles);
     }
 
     auto const done = completed_.fetch_add(1) + 1;

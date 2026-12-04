@@ -15,8 +15,8 @@
 #include <array>
 #include <memory>
 #include <mutex>
+#include <ranges>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "geometry_source.hpp"
@@ -62,12 +62,12 @@ class BuiltinGeometrySource : public SHiP::aegir::IGeometrySource {
                                  g4(0.3 * su::mm));
       auto* planeLV = new G4LogicalVolume(planeBox, siMat, "ScoringPlane");
 
-      std::array<double, 5> z_positions{g4(2 * su::m), g4(4 * su::m),
-                                        g4(6 * su::m), g4(8 * su::m),
-                                        g4(10 * su::m)};
-      for (int i = 0; std::cmp_less(i, z_positions.size()); ++i) {
-        new G4PVPlacement(nullptr, G4ThreeVector(0, 0, z_positions[i]), planeLV,
-                          "ScoringPlane", worldLV, false, i);
+      std::array<double, 5> const z_positions{g4(2 * su::m), g4(4 * su::m),
+                                              g4(6 * su::m), g4(8 * su::m),
+                                              g4(10 * su::m)};
+      for (auto const [i, z] : std::views::enumerate(z_positions)) {
+        new G4PVPlacement(nullptr, G4ThreeVector(0, 0, z), planeLV,
+                          "ScoringPlane", worldLV, false, static_cast<int>(i));
       }
     });
     return world_;

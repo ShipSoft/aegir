@@ -164,15 +164,20 @@ class CrossingSD : public G4VSensitiveDetector {
       return false;
     }
 
-    auto const* track = step->GetTrack();
-    if (track->GetKineticEnergy() < ke_threshold_) {
+    if (step->GetPreStepPoint()->GetKineticEnergy() < ke_threshold_) {
       return false;
     }
 
+    auto const* track = step->GetTrack();
+
     auto hit = make_base_hit(step, *sensitive_);
     hit.energy_deposit = 0;
+    // Mass-world SDs run after the stepping manager adds this step to the
+    // track length, so subtract the step length to match the pre-step entry
+    // point (consistent with ScoringPlaneSD).
     SHiP::view::set_path_length(
-        hit, SHiP::aegir::clhep::length(track->GetTrackLength()));
+        hit, SHiP::aegir::clhep::length(track->GetTrackLength() -
+                                        step->GetStepLength()));
     tl_hits.push_back(hit);
     return true;
   }
@@ -216,7 +221,8 @@ class EnergyCutAction : public G4UserSteppingAction {
 
   void UserSteppingAction(const G4Step* step) override {
     auto* track = step->GetTrack();
-    if (track->GetKineticEnergy() < ke_threshold_) {
+    if (track->GetKineticEnergy() < ke_threshold_ &&
+        track->GetTrackStatus() != fKillTrackAndSecondaries) {
       track->SetTrackStatus(fStopAndKill);
     }
   }

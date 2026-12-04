@@ -214,6 +214,52 @@ int main() {
   }
   check(threw, "a missing track is an error");
 
+  // Generator entries with negative, out-of-range, duplicate, or
+  // self-referencing mothers are sanitized so mothers_are_populated() holds.
+  std::vector<SHiP::MCParticle> const dirty_generator{
+      generator_particle(2212, SHiP::aegir::hepmc::beam, {}),  // 0
+      generator_particle(2212, SHiP::aegir::hepmc::beam, {}),  // 1
+      generator_particle(211, SHiP::aegir::hepmc::decayed,
+                         {-1, 0, 2, 99, 1, 0}),              // 2
+      generator_particle(-13, final_state, {-1, 99, 2, 2}),  // 3
+  };
+  std::unordered_map<int, std::size_t> const dirty_primary{{1, 3}};
+  auto const dirty_out = SHiP::aegir::build_plane_particles(
+      {crossing(1, -13)}, find_track, dirty_primary, dirty_generator);
+  check(SHiP::mothers_are_populated(dirty_out),
+        "dirty generator mothers: mother links are consistent and populated");
+  // Recorded primary at plane, primary at origin, decayed pion, and two beams.
+  check(dirty_out.size() == 5,
+        "dirty generator mothers: every valid ancestor appears once");
+  auto const& dirty_primary_origin = dirty_out[dirty_out[0].mother_id];
+  check(dirty_primary_origin.mothers.size() == 1,
+        "dirty generator mothers: invalid and duplicate mothers dropped");
+  auto const& dirty_pion = dirty_out[dirty_primary_origin.mother_id];
+  check(
+      dirty_pion.mothers.size() == 2 &&
+          dirty_out[dirty_pion.mothers[0]].status == SHiP::aegir::hepmc::beam &&
+          dirty_out[dirty_pion.mothers[1]].status == SHiP::aegir::hepmc::beam,
+      "dirty generator mothers: distinct beam mothers preserved in order");
+
+  // A track with parent_id == 0 that is missing from primary_source must
+  // still fail loudly rather than silently turning into a root entry.
+  std::vector<SHiP::SimParticle> const unmapped_tracks{track(10, 0, 13)};
+  auto const find_unmapped =
+      [&unmapped_tracks](int id) -> SHiP::SimParticle const* {
+    auto const it =
+        std::ranges::find(unmapped_tracks, id, &SHiP::SimParticle::track_id);
+    return it == unmapped_tracks.end() ? nullptr : &*it;
+  };
+  bool threw_unmapped_primary = false;
+  try {
+    SHiP::aegir::build_plane_particles({crossing(10, 13)}, find_unmapped, {},
+                                       generator);
+  } catch (std::logic_error const&) {
+    threw_unmapped_primary = true;
+  }
+  check(threw_unmapped_primary,
+        "a primary track missing from primary_source is an error");
+
   if (check.failures == 0) {
     std::println("plane_particles: all checks passed");
   }

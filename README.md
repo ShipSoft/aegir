@@ -4,7 +4,9 @@ Phlex-based simulation framework for the SHiP experiment.
 
 ## Documentation
 
-An [automatic class reference](https://shipsoft.github.io/aegir/) is built using Doxygen from comments in the C++ code.
+- User documentation (installation, running, samples and development) is in the
+  [Simulation section](https://shipsoft.github.io/Documentation/simulation/) of the SHiP software documentation.
+- An [automatic class reference](https://shipsoft.github.io/aegir/) is built using Doxygen from comments in the C++ code.
 
 ## Architecture
 

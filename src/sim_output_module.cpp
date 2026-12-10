@@ -15,7 +15,6 @@
 
 #include <ROOT/Hist/ConvertToTH1.hxx>
 #include <ROOT/RFieldToken.hxx>
-#include <ROOT/RFile.hxx>
 #include <ROOT/RHist.hxx>
 #include <ROOT/RHistConcurrentFiller.hxx>
 #include <ROOT/RHistFillContext.hxx>
@@ -23,21 +22,24 @@
 #include <ROOT/RNTupleModel.hxx>
 #include <ROOT/RNTupleParallelWriter.hxx>
 #include <ROOT/RNTupleWriteOptions.hxx>
-#include <ROOT/RVersion.hxx>
 #include <SHiP/EventHeader.hpp>
 #include <SHiP/MCParticle.hpp>
 #include <SHiP/SimHit.hpp>
 #include <SHiP/SimParticle.hpp>
 #include <SHiP/SimResult.hpp>
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
+#include <filesystem>
+#include <format>
 #include <memory>
-#include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -47,6 +49,7 @@
 #include "phlex/core/product_selector.hpp"
 #include "phlex/model/handle.hpp"
 #include "phlex/module.hpp"
+#include "root_compat.hpp"
 #include "scoring_plane_id.hpp"
 
 namespace {
@@ -54,24 +57,23 @@ namespace {
 using ROOT::REntry;
 using ROOT::RNTupleModel;
 using ROOT::RNTupleParallelWriter;
-#if ROOT_VERSION_CODE >= ROOT_VERSION(6, 42, 0)
-using ROOT::RFile;
-#else
-using ROOT::Experimental::RFile;
-#endif
 using ROOT::Experimental::RHist;
 using ROOT::Experimental::RHistConcurrentFiller;
 using ROOT::Experimental::RHistFillContext;
+using SHiP::aegir::RFile;
 
-struct FillState {
+// Field tokens cached once per context to avoid a per-event name lookup.
+// Entries and tokens belong to their context's clone of the model, so they
+// must stay together with the context.
+struct MCFillState {
   std::shared_ptr<ROOT::RNTupleFillContext> ctx;
   std::unique_ptr<REntry> entry;
-  // Field tokens cached once per context to avoid a per-event name lookup.
-  // Entries and tokens belong to their context's clone of the model, so they
-  // must stay together with the context.
   ROOT::RFieldToken event_number;
   ROOT::RFieldToken event_header;
   ROOT::RFieldToken mc_particles;
+};
+
+struct SimFillState : MCFillState {
   ROOT::RFieldToken sim_hits;
   ROOT::RFieldToken sim_particles;
   ROOT::RFieldToken plane_particles;
@@ -105,13 +107,14 @@ ROOT::RNTupleWriteOptions make_write_options(std::size_t cluster_mib) {
 // out of threads to simulate further events and the source stalls — keeping
 // the number of completed-but-unwritten events (whose products are pinned in
 // memory) at ~thread count instead of growing with the event count.
+template <typename State>
 class FillStatePool {
  public:
   template <typename Init>
   FillStatePool(RNTupleParallelWriter& writer, std::size_t n_contexts,
                 Init init) {
     for (std::size_t i = 0; i < n_contexts; ++i) {
-      auto state = std::make_unique<FillState>();
+      auto state = std::make_unique<State>();
       state->ctx = writer.CreateFillContext();
       state->entry = state->ctx->CreateEntry();
       init(*state);
@@ -128,118 +131,265 @@ class FillStatePool {
     ~Lease() { pool_.states_.push(std::move(state_)); }
     Lease(Lease const&) = delete;
     Lease& operator=(Lease const&) = delete;
-    FillState& operator*() const { return *state_; }
+    Lease(Lease&&) = delete;
+    Lease& operator=(Lease&&) = delete;
+    State& operator*() const { return *state_; }
 
    private:
     FillStatePool& pool_;
-    std::unique_ptr<FillState> state_;
+    std::unique_ptr<State> state_;
   };
 
   Lease acquire() { return Lease{*this}; }
 
  private:
-  tbb::concurrent_bounded_queue<std::unique_ptr<FillState>> states_;
+  tbb::concurrent_bounded_queue<std::unique_ptr<State>> states_;
 };
 
-using HistD = RHist<double>;
-using FillerD = RHistConcurrentFiller<double>;
-using ContextD = RHistFillContext<double>;
-
-std::shared_ptr<HistD> make_hist(int nbins, double low, double high) {
-  return std::make_shared<HistD>(static_cast<std::uint64_t>(nbins),
-                                 std::make_pair(low, high));
-}
-
-// The plane-hit PDG histogram covers |PDG| < 6000, which takes in the
-// hyperons and the charm and beauty baryons. Nuclei and ions (10LZZZAAAI) are
-// far outside that, so it fills them into one extra bin on each side, at
-// +-kIonPdgBin, rather than its overflow.
-constexpr double kIonPdgBin = 6000;
-
-double pdg_bin(std::int32_t pdg) {
-  if (std::abs(pdg) >= 1000000000) {
-    return pdg > 0 ? kIonPdgBin : -kIonPdgBin;
-  }
-  return pdg;
-}
-
-// RNTuple writer for MC particles only (used when no G4 simulation)
-class MCRNTupleWriter {
+// Combines an RNTupleParallelWriter with its FillStatePool<State> in the
+// required destruction order and emits the startup log.
+template <typename State>
+class PooledRNTupleWriter {
  public:
-  MCRNTupleWriter(std::string filename, std::size_t cluster_mib,
-                  std::size_t n_contexts) {
-    auto model = RNTupleModel::CreateBare();
-    // The phlex event number: the multi-threaded writer stores events in the
-    // order they finish, so entry order says nothing about which event it is.
-    model->MakeField<std::uint64_t>("event_number");
-    model->MakeField<SHiP::EventHeader>("event_header");
-    model->MakeField<std::vector<SHiP::MCParticle>>("mc_particles");
-    writer_ = RNTupleParallelWriter::Recreate(
-        std::move(model), "events", filename, make_write_options(cluster_mib));
-    pool_.emplace(*writer_, n_contexts, [](FillState& state) {
-      state.event_number = state.entry->GetToken("event_number");
-      state.event_header = state.entry->GetToken("event_header");
-      state.mc_particles = state.entry->GetToken("mc_particles");
-    });
+  template <typename Init>
+  PooledRNTupleWriter(std::unique_ptr<RNTupleModel> model,
+                      std::string const& filename, std::size_t cluster_mib,
+                      std::size_t n_contexts, Init init)
+      : writer_{RNTupleParallelWriter::Recreate(
+            std::move(model), "events", filename,
+            make_write_options(cluster_mib))},
+        pool_{*writer_, n_contexts, std::move(init)} {
     spdlog::info(
         "sim_output_module: writing '{}' with {} fill context(s), "
         "{} MiB cluster target",
         filename, n_contexts, cluster_mib);
   }
 
-  void write(phlex::handle<std::vector<SHiP::MCParticle>> particles,
-             SHiP::EventHeader const& header) {
-    std::uint64_t event_number = particles.data_cell_index().number();
-    auto const lease = pool_->acquire();
-    auto& state = *lease;
-    // Bind the inputs directly for the duration of Fill (which only reads
-    // them), avoiding a full copy of the particle vector every event.
-    state.entry->BindRawPtr(state.event_number, &event_number);
-    state.entry->BindRawPtr(state.event_header,
-                            const_cast<SHiP::EventHeader*>(&header));
-    state.entry->BindRawPtr(
-        state.mc_particles,
-        const_cast<std::vector<SHiP::MCParticle>*>(&*particles));
-    state.ctx->Fill(*state.entry);
-  }
+  auto acquire() { return pool_.acquire(); }
 
  private:
   // Member order matters: the pool (holding all fill contexts) must be
   // destroyed before the writer, which commits the dataset in its destructor
   // ("all fill contexts must be destroyed before CommitDataset() is called").
   std::unique_ptr<RNTupleParallelWriter> writer_;
-  std::optional<FillStatePool> pool_;
+  FillStatePool<State> pool_;
+};
+
+// Bind an input product directly for the duration of Fill (which only reads
+// it), avoiding a full copy of the collection every event. REntry::BindRawPtr
+// takes void* because REntry is shared by read and write paths.
+template <typename T>
+void bind_readonly(REntry& entry, ROOT::RFieldToken token, T const& value) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+  entry.BindRawPtr(token, const_cast<T*>(&value));
+}
+
+std::unique_ptr<RNTupleModel> make_mc_model() {
+  auto model = RNTupleModel::CreateBare();
+  // The phlex event number: the multi-threaded writer stores events in the
+  // order they finish, so entry order says nothing about which event it is.
+  model->MakeField<std::uint64_t>("event_number");
+  model->MakeField<SHiP::EventHeader>("event_header");
+  model->MakeField<std::vector<SHiP::MCParticle>>("mc_particles");
+  return model;
+}
+
+std::unique_ptr<RNTupleModel> make_sim_model() {
+  auto model = make_mc_model();
+  model->MakeField<std::vector<SHiP::SimHit>>("sim_hits");
+  model->MakeField<std::vector<SHiP::SimParticle>>("sim_particles");
+  // Replay record of a record_particles scoring plane; empty otherwise.
+  model->MakeField<std::vector<SHiP::MCParticle>>("plane_particles");
+  return model;
+}
+
+void init_mc_tokens(MCFillState& state) {
+  state.event_number = state.entry->GetToken("event_number");
+  state.event_header = state.entry->GetToken("event_header");
+  state.mc_particles = state.entry->GetToken("mc_particles");
+}
+
+// event_number is taken by non-const reference because REntry::BindRawPtr
+// takes void*, avoiding a redundant const_cast on the caller's local.
+void bind_mc_fields(MCFillState& state, std::uint64_t& event_number,
+                    SHiP::EventHeader const& header,
+                    std::vector<SHiP::MCParticle> const& particles) {
+  state.entry->BindRawPtr(state.event_number, &event_number);
+  bind_readonly(*state.entry, state.event_header, header);
+  bind_readonly(*state.entry, state.mc_particles, particles);
+}
+
+using HistD = RHist<double>;
+using FillerD = RHistConcurrentFiller<double>;
+using ContextD = RHistFillContext<double>;
+
+struct HistSpec {
+  char const* name;
+  char const* title;
+  int nbins;
+  double low;
+  double high;
+};
+
+template <typename Enum>
+constexpr std::size_t hist_idx(Enum id) noexcept {
+  return std::to_underlying(id);
+}
+
+std::shared_ptr<HistD> make_hist(HistSpec const& spec) {
+  return std::make_shared<HistD>(static_cast<std::uint64_t>(spec.nbins),
+                                 std::make_pair(spec.low, spec.high));
+}
+
+void validate_histo_parent(std::string_view filename) {
+  auto const parent = std::filesystem::path{filename}.parent_path();
+  if (!parent.empty()) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(parent, ec)) {
+      throw std::runtime_error(std::format(
+          "sim_output_module: histo_file '{}': parent '{}' is not an existing "
+          "directory{}",
+          filename, parent.string(), ec ? " (" + ec.message() + ")" : ""));
+    }
+  }
+}
+
+void log_histo_write_error(std::string const& filename,
+                           char const* detail) noexcept {
+  try {
+    spdlog::error(
+        "sim_output_module: failed to write validation histograms to "
+        "'{}': {}",
+        filename, detail);
+  } catch (...) {  // NOLINT(bugprone-empty-catch) -- cannot propagate from dtor
+  }
+}
+
+// Descriptor-driven set of thread-safe validation histograms backed by
+// per-thread RHistFillContext atomic fillers. Pre-validates the output parent
+// directory's existence (not writability) at construction time and
+// flushes/writes all histograms on destruction.
+template <std::size_t N>
+class ConcurrentHistSet {
+  static_assert(N > 0);
+
+ public:
+  using Contexts = std::array<std::shared_ptr<ContextD>, N>;
+
+  ConcurrentHistSet(std::string filename, std::array<HistSpec, N> specs)
+      : ConcurrentHistSet{std::move(filename), specs,
+                          std::make_index_sequence<N>{}} {}
+
+  ConcurrentHistSet(ConcurrentHistSet const&) = delete;
+  ConcurrentHistSet& operator=(ConcurrentHistSet const&) = delete;
+  ConcurrentHistSet(ConcurrentHistSet&&) = delete;
+  ConcurrentHistSet& operator=(ConcurrentHistSet&&) = delete;
+
+  ~ConcurrentHistSet() {
+    // Destroy per-thread fill contexts so their stats flush back into the
+    // histograms before we read them, and so the concurrent fillers see no
+    // live contexts at their own destruction (which would std::terminate).
+    fill_contexts_.clear();
+    try {
+      auto file = RFile::Recreate(filename_);
+      for (auto const& [hist, spec] : std::views::zip(hists_, specs_)) {
+        auto th1 = ROOT::Experimental::Hist::ConvertToTH1D(*hist);
+        th1->SetNameTitle(spec.name, spec.title);
+        file->Put(spec.name, *th1);
+      }
+    } catch (std::exception const& e) {
+      // RException, filesystem errors etc. — must not escape the destructor.
+      log_histo_write_error(filename_, e.what());
+    } catch (...) {
+      log_histo_write_error(filename_, "unknown error");
+    }
+  }
+
+  Contexts const& local_contexts() {
+    auto& ctxs = fill_contexts_.local();
+    if (!ctxs.back()) {
+      Contexts fresh;
+      for (auto&& [ctx, filler] : std::views::zip(fresh, fillers_)) {
+        ctx = filler.CreateFillContext();
+      }
+      ctxs = std::move(fresh);
+    }
+    return ctxs;
+  }
+
+ private:
+  // FillerD is neither default-constructible nor movable/assignable, so
+  // std::array<FillerD, N> must be aggregate-initialized in place via pack
+  // expansion.
+  template <std::size_t... Is>
+  ConcurrentHistSet(std::string filename, std::array<HistSpec, N> specs,
+                    std::index_sequence<Is...>)
+      : filename_{std::move(filename)},
+        specs_{specs},
+        hists_{make_hist(specs_[Is])...},
+        fillers_{FillerD{hists_[Is]}...} {
+    validate_histo_parent(filename_);
+  }
+
+  // Member order matters: fill_contexts_ must be destroyed before fillers_
+  // (RHistConcurrentFiller terminates if any context is still alive), and
+  // fillers_ before hists_.
+  std::string filename_;
+  std::array<HistSpec, N> specs_;
+  std::array<std::shared_ptr<HistD>, N> hists_;
+  std::array<FillerD, N> fillers_;
+  tbb::enumerable_thread_specific<Contexts> fill_contexts_;
+};
+
+// The plane-hit PDG histogram covers |PDG| < 6000, which takes in the
+// hyperons and the charm and beauty baryons. Nuclei and ions (10LZZZAAAI) are
+// far outside that, so it fills them into one extra bin on each side, at
+// +-kIonPdgBin, rather than its overflow.
+constexpr double kIonPdgBin = 6000;
+constexpr std::int32_t kIonPdgThreshold = 1000000000;
+
+double pdg_bin(std::int32_t pdg) {
+  if (pdg <= -kIonPdgThreshold || pdg >= kIonPdgThreshold) {
+    return pdg > 0 ? kIonPdgBin : -kIonPdgBin;
+  }
+  return static_cast<double>(pdg);
+}
+
+// RNTuple writer for MC particles only (used when no G4 simulation)
+class MCRNTupleWriter {
+ public:
+  MCRNTupleWriter(std::string const& filename, std::size_t cluster_mib,
+                  std::size_t n_contexts)
+      : writer_{make_mc_model(), filename, cluster_mib, n_contexts,
+                init_mc_tokens} {}
+
+  void write(phlex::handle<std::vector<SHiP::MCParticle>> particles,
+             SHiP::EventHeader const& header) {
+    std::uint64_t event_number = particles.data_cell_index().number();
+    auto const lease = writer_.acquire();
+    auto& state = *lease;
+    bind_mc_fields(state, event_number, header, *particles);
+    state.ctx->Fill(*state.entry);
+  }
+
+ private:
+  PooledRNTupleWriter<MCFillState> writer_;
 };
 
 // RNTuple writer for full simulation output (MC + G4 hits)
 class SimRNTupleWriter {
  public:
-  SimRNTupleWriter(std::string filename, bool filter_empty,
+  SimRNTupleWriter(std::string const& filename, bool filter_empty,
                    std::size_t cluster_mib, std::size_t n_contexts)
-      : filter_empty_{filter_empty} {
-    auto model = RNTupleModel::CreateBare();
-    model->MakeField<std::uint64_t>("event_number");
-    model->MakeField<SHiP::EventHeader>("event_header");
-    model->MakeField<std::vector<SHiP::MCParticle>>("mc_particles");
-    model->MakeField<std::vector<SHiP::SimHit>>("sim_hits");
-    model->MakeField<std::vector<SHiP::SimParticle>>("sim_particles");
-    // Replay record of a record_particles scoring plane; empty otherwise.
-    model->MakeField<std::vector<SHiP::MCParticle>>("plane_particles");
-    writer_ = RNTupleParallelWriter::Recreate(
-        std::move(model), "events", filename, make_write_options(cluster_mib));
-    pool_.emplace(*writer_, n_contexts, [](FillState& state) {
-      state.event_number = state.entry->GetToken("event_number");
-      state.event_header = state.entry->GetToken("event_header");
-      state.mc_particles = state.entry->GetToken("mc_particles");
-      state.sim_hits = state.entry->GetToken("sim_hits");
-      state.sim_particles = state.entry->GetToken("sim_particles");
-      state.plane_particles = state.entry->GetToken("plane_particles");
-    });
-    spdlog::info(
-        "sim_output_module: writing '{}' with {} fill context(s), "
-        "{} MiB cluster target",
-        filename, n_contexts, cluster_mib);
-  }
+      : filter_empty_{filter_empty},
+        writer_{make_sim_model(), filename, cluster_mib, n_contexts,
+                [](SimFillState& state) {
+                  init_mc_tokens(state);
+                  state.sim_hits = state.entry->GetToken("sim_hits");
+                  state.sim_particles = state.entry->GetToken("sim_particles");
+                  state.plane_particles =
+                      state.entry->GetToken("plane_particles");
+                }} {}
 
   void write(phlex::handle<std::vector<SHiP::MCParticle>> particles,
              SHiP::SimResult const& result,
@@ -252,34 +402,18 @@ class SimRNTupleWriter {
     }
 
     std::uint64_t event_number = particles.data_cell_index().number();
-    auto const lease = pool_->acquire();
+    auto const lease = writer_.acquire();
     auto& state = *lease;
-    // Bind inputs directly for the duration of Fill (read-only), avoiding a
-    // full copy of each vector every event.
-    state.entry->BindRawPtr(state.event_number, &event_number);
-    state.entry->BindRawPtr(state.event_header,
-                            const_cast<SHiP::EventHeader*>(&header));
-    state.entry->BindRawPtr(
-        state.mc_particles,
-        const_cast<std::vector<SHiP::MCParticle>*>(&*particles));
-    state.entry->BindRawPtr(
-        state.sim_hits, const_cast<std::vector<SHiP::SimHit>*>(&result.hits));
-    state.entry->BindRawPtr(
-        state.sim_particles,
-        const_cast<std::vector<SHiP::SimParticle>*>(&result.particles));
-    state.entry->BindRawPtr(
-        state.plane_particles,
-        const_cast<std::vector<SHiP::MCParticle>*>(&plane_particles));
+    bind_mc_fields(state, event_number, header, *particles);
+    bind_readonly(*state.entry, state.sim_hits, result.hits);
+    bind_readonly(*state.entry, state.sim_particles, result.particles);
+    bind_readonly(*state.entry, state.plane_particles, plane_particles);
     state.ctx->Fill(*state.entry);
   }
 
  private:
   bool filter_empty_;
-  // Member order matters: the pool (holding all fill contexts) must be
-  // destroyed before the writer, which commits the dataset in its destructor
-  // ("all fill contexts must be destroyed before CommitDataset() is called").
-  std::unique_ptr<RNTupleParallelWriter> writer_;
-  std::optional<FillStatePool> pool_;
+  PooledRNTupleWriter<SimFillState> writer_;
 };
 
 // Validation histograms for MC particles (thread-safe via per-thread
@@ -287,23 +421,11 @@ class SimRNTupleWriter {
 class MCHistogrammer {
  public:
   explicit MCHistogrammer(std::string filename)
-      : filename_{std::move(filename)},
-        h_multiplicity_{make_hist(200, -0.5, 199.5)},
-        h_momentum_{make_hist(200, 0., 500.)},
-        // Range reaches ±2212 so protons/neutrons and hyperons land in real
-        // bins rather than overflow; nuclei (10-digit codes) still overflow.
-        h_pdg_{make_hist(5000, -2500.5, 2499.5)},
-        f_multiplicity_{h_multiplicity_},
-        f_momentum_{h_momentum_},
-        f_pdg_{h_pdg_} {}
+      : hists_{std::move(filename), kSpecs} {}
 
   void observe(std::vector<SHiP::MCParticle> const& particles) {
-    auto& ctxs = fill_contexts_.local();
-    if (!ctxs.multiplicity) {
-      ctxs.multiplicity = f_multiplicity_.CreateFillContext();
-      ctxs.momentum = f_momentum_.CreateFillContext();
-      ctxs.pdg = f_pdg_.CreateFillContext();
-    }
+    using enum HistId;
+    auto const& ctxs = hists_.local_contexts();
     // Only final-state particles are histogrammed, so the plots mean "what
     // was handed to the detector simulation" whichever record mode the
     // generator ran in. Under `record: 'full'` the collection also holds
@@ -319,52 +441,41 @@ class MCHistogrammer {
       // Histograms are filled in the storage units straight off the persisted
       // structs; no unit conversion occurs (docs/units.md).
       double const pmag = SHiP::aegir::magnitude(p.momentum);
-      ctxs.momentum->Fill(pmag);
-      ctxs.pdg->Fill(static_cast<double>(p.pdg_code));
+      ctxs[hist_idx(kMomentum)]->Fill(pmag);
+      ctxs[hist_idx(kPdg)]->Fill(static_cast<double>(p.pdg_code));
     }
-    ctxs.multiplicity->Fill(static_cast<double>(multiplicity));
-  }
-
-  ~MCHistogrammer() {
-    // Destroy per-thread fill contexts so their stats flush back into the
-    // histograms before we read them, and so the concurrent fillers see no
-    // live contexts at their own destruction (which would std::terminate).
-    fill_contexts_.clear();
-    try {
-      auto file = RFile::Recreate(filename_);
-      auto const put = [&](char const* name, char const* title,
-                           HistD const& h) {
-        auto th1 = ROOT::Experimental::Hist::ConvertToTH1D(h);
-        th1->SetNameTitle(name, title);
-        file->Put(name, *th1);
-      };
-      put("h_mc_multiplicity", "MC particles per event;N;Events",
-          *h_multiplicity_);
-      put("h_mc_momentum", "MC particle |p|;|p| [GeV/c];Entries", *h_momentum_);
-      put("h_mc_pdg", "MC particle PDG code;PDG;Entries", *h_pdg_);
-    } catch (std::exception const& e) {
-      // RException, filesystem errors etc. — must not escape the destructor.
-      try {
-        spdlog::error(
-            "sim_output_module: failed to write validation histograms to "
-            "'{}': {}",
-            filename_, e.what());
-      } catch (...) {
-      }
-    }
+    ctxs[hist_idx(kMultiplicity)]->Fill(static_cast<double>(multiplicity));
   }
 
  private:
-  struct FillContexts {
-    std::shared_ptr<ContextD> multiplicity;
-    std::shared_ptr<ContextD> momentum;
-    std::shared_ptr<ContextD> pdg;
+  enum class HistId : std::uint8_t {
+    kMultiplicity,
+    kMomentum,
+    kPdg,
+    kCount,
   };
 
-  std::string filename_;
-  std::shared_ptr<HistD> h_multiplicity_, h_momentum_, h_pdg_;
-  FillerD f_multiplicity_, f_momentum_, f_pdg_;
-  tbb::enumerable_thread_specific<FillContexts> fill_contexts_;
+  static constexpr std::array<HistSpec, hist_idx(HistId::kCount)> kSpecs{{
+      {.name = "h_mc_multiplicity",
+       .title = "MC particles per event;N;Events",
+       .nbins = 200,
+       .low = -0.5,
+       .high = 199.5},
+      {.name = "h_mc_momentum",
+       .title = "MC particle |p|;|p| [GeV/c];Entries",
+       .nbins = 200,
+       .low = 0.,
+       .high = 500.},
+      // Range reaches ±2212 so protons/neutrons and hyperons land in real
+      // bins rather than overflow; nuclei (10-digit codes) still overflow.
+      {.name = "h_mc_pdg",
+       .title = "MC particle PDG code;PDG;Entries",
+       .nbins = 5000,
+       .low = -2500.5,
+       .high = 2499.5},
+  }};
+
+  ConcurrentHistSet<hist_idx(HistId::kCount)> hists_;
 };
 
 // Validation histograms for full simulation (thread-safe via per-thread
@@ -374,50 +485,12 @@ class MCHistogrammer {
 class SimHistogrammer {
  public:
   explicit SimHistogrammer(std::string filename)
-      : filename_{std::move(filename)},
-        h_mc_multiplicity_{make_hist(200, -0.5, 199.5)},
-        h_mc_momentum_{make_hist(200, 0., 500.)},
-        h_hit_multiplicity_{make_hist(1000, -0.5, 999.5)},
-        h_hit_edep_{make_hist(200, 0., 1.0)},
-        h_hit_z_{make_hist(200, -1000., 12000.)},
-        h_hit_detector_{make_hist(100, -0.5, 99.5)},
-        h_hit_momentum_{make_hist(200, 0., 500.)},
-        h_plane_hit_multiplicity_{make_hist(1000, -0.5, 999.5)},
-        h_plane_hit_id_{make_hist(1000, -0.5, 999.5)},
-        h_plane_hit_momentum_{make_hist(200, 0., 500.)},
-        h_plane_hit_pdg_{make_hist(12001, -kIonPdgBin - 0.5, kIonPdgBin + 0.5)},
-        h_particle_multiplicity_{make_hist(1000, -0.5, 999.5)},
-        f_mc_multiplicity_{h_mc_multiplicity_},
-        f_mc_momentum_{h_mc_momentum_},
-        f_hit_multiplicity_{h_hit_multiplicity_},
-        f_hit_edep_{h_hit_edep_},
-        f_hit_z_{h_hit_z_},
-        f_hit_detector_{h_hit_detector_},
-        f_hit_momentum_{h_hit_momentum_},
-        f_plane_hit_multiplicity_{h_plane_hit_multiplicity_},
-        f_plane_hit_id_{h_plane_hit_id_},
-        f_plane_hit_momentum_{h_plane_hit_momentum_},
-        f_plane_hit_pdg_{h_plane_hit_pdg_},
-        f_particle_multiplicity_{h_particle_multiplicity_} {}
+      : hists_{std::move(filename), kSpecs} {}
 
   void observe(std::vector<SHiP::MCParticle> const& particles,
                SHiP::SimResult const& result) {
-    auto& ctxs = fill_contexts_.local();
-    if (!ctxs.mc_multiplicity) {
-      ctxs.mc_multiplicity = f_mc_multiplicity_.CreateFillContext();
-      ctxs.mc_momentum = f_mc_momentum_.CreateFillContext();
-      ctxs.hit_multiplicity = f_hit_multiplicity_.CreateFillContext();
-      ctxs.hit_edep = f_hit_edep_.CreateFillContext();
-      ctxs.hit_z = f_hit_z_.CreateFillContext();
-      ctxs.hit_detector = f_hit_detector_.CreateFillContext();
-      ctxs.hit_momentum = f_hit_momentum_.CreateFillContext();
-      ctxs.plane_hit_multiplicity =
-          f_plane_hit_multiplicity_.CreateFillContext();
-      ctxs.plane_hit_id = f_plane_hit_id_.CreateFillContext();
-      ctxs.plane_hit_momentum = f_plane_hit_momentum_.CreateFillContext();
-      ctxs.plane_hit_pdg = f_plane_hit_pdg_.CreateFillContext();
-      ctxs.particle_multiplicity = f_particle_multiplicity_.CreateFillContext();
-    }
+    using enum HistId;
+    auto const& ctxs = hists_.local_contexts();
     // Final-state entries only, for the reason given in MCHistogrammer.
     std::size_t mc_multiplicity = 0;
     for (auto const& p : particles) {
@@ -426,104 +499,114 @@ class SimHistogrammer {
       }
       ++mc_multiplicity;
       double const pmag = SHiP::aegir::magnitude(p.momentum);
-      ctxs.mc_momentum->Fill(pmag);
+      ctxs[hist_idx(kMcMomentum)]->Fill(pmag);
     }
-    ctxs.mc_multiplicity->Fill(static_cast<double>(mc_multiplicity));
+    ctxs[hist_idx(kMcMultiplicity)]->Fill(static_cast<double>(mc_multiplicity));
     std::size_t plane_hits = 0;
     for (auto const& hit : result.hits) {
       if (hit.detector_id == SHiP::aegir::g4::kScoringPlaneDetectorId) {
         ++plane_hits;
-        ctxs.plane_hit_id->Fill(static_cast<double>(hit.geometry_node_id));
-        ctxs.plane_hit_momentum->Fill(SHiP::aegir::magnitude(hit.momentum));
-        ctxs.plane_hit_pdg->Fill(pdg_bin(hit.pdg_code));
+        ctxs[hist_idx(kPlaneHitId)]->Fill(
+            static_cast<double>(hit.geometry_node_id));
+        ctxs[hist_idx(kPlaneHitMomentum)]->Fill(
+            SHiP::aegir::magnitude(hit.momentum));
+        ctxs[hist_idx(kPlaneHitPdg)]->Fill(pdg_bin(hit.pdg_code));
         continue;
       }
-      ctxs.hit_edep->Fill(hit.energy_deposit);
-      ctxs.hit_z->Fill(hit.position[2]);
-      ctxs.hit_detector->Fill(static_cast<double>(hit.detector_id));
-      ctxs.hit_momentum->Fill(SHiP::aegir::magnitude(hit.momentum));
+      ctxs[hist_idx(kHitEdep)]->Fill(hit.energy_deposit);
+      ctxs[hist_idx(kHitZ)]->Fill(hit.position[2]);
+      ctxs[hist_idx(kHitDetector)]->Fill(static_cast<double>(hit.detector_id));
+      ctxs[hist_idx(kHitMomentum)]->Fill(SHiP::aegir::magnitude(hit.momentum));
     }
-    ctxs.hit_multiplicity->Fill(
+    ctxs[hist_idx(kHitMultiplicity)]->Fill(
         static_cast<double>(result.hits.size() - plane_hits));
-    ctxs.plane_hit_multiplicity->Fill(static_cast<double>(plane_hits));
-    ctxs.particle_multiplicity->Fill(
+    ctxs[hist_idx(kPlaneHitMultiplicity)]->Fill(
+        static_cast<double>(plane_hits));
+    ctxs[hist_idx(kParticleMultiplicity)]->Fill(
         static_cast<double>(result.particles.size()));
   }
 
-  ~SimHistogrammer() {
-    fill_contexts_.clear();
-    try {
-      auto file = RFile::Recreate(filename_);
-      auto const put = [&](char const* name, char const* title,
-                           HistD const& h) {
-        auto th1 = ROOT::Experimental::Hist::ConvertToTH1D(h);
-        th1->SetNameTitle(name, title);
-        file->Put(name, *th1);
-      };
-      put("h_mc_multiplicity", "MC particles per event;N;Events",
-          *h_mc_multiplicity_);
-      put("h_mc_momentum", "MC particle |p|;|p| [GeV/c];Entries",
-          *h_mc_momentum_);
-      put("h_hit_multiplicity",
-          "Sim hits per event (without scoring planes);N;Events",
-          *h_hit_multiplicity_);
-      put("h_hit_edep", "Hit energy deposit;E_{dep} [GeV];Entries",
-          *h_hit_edep_);
-      put("h_hit_z", "Hit z position;z [mm];Entries", *h_hit_z_);
-      put("h_hit_detector", "Hit detector ID;Detector ID;Entries",
-          *h_hit_detector_);
-      put("h_hit_momentum", "Hit |p|;|p| [GeV/c];Entries", *h_hit_momentum_);
-      put("h_plane_hit_multiplicity", "Scoring-plane hits per event;N;Events",
-          *h_plane_hit_multiplicity_);
-      put("h_plane_hit_id", "Scoring-plane hit plane id;Plane id;Entries",
-          *h_plane_hit_id_);
-      put("h_plane_hit_momentum", "Scoring-plane hit |p|;|p| [GeV/c];Entries",
-          *h_plane_hit_momentum_);
-      put("h_plane_hit_pdg", "Scoring-plane hit PDG code;PDG;Entries",
-          *h_plane_hit_pdg_);
-      put("h_particle_multiplicity", "Sim particles per event;N;Events",
-          *h_particle_multiplicity_);
-    } catch (std::exception const& e) {
-      try {
-        spdlog::error(
-            "sim_output_module: failed to write validation histograms to "
-            "'{}': {}",
-            filename_, e.what());
-      } catch (...) {
-      }
-    }
-  }
-
  private:
-  struct FillContexts {
-    std::shared_ptr<ContextD> mc_multiplicity;
-    std::shared_ptr<ContextD> mc_momentum;
-    std::shared_ptr<ContextD> hit_multiplicity;
-    std::shared_ptr<ContextD> hit_edep;
-    std::shared_ptr<ContextD> hit_z;
-    std::shared_ptr<ContextD> hit_detector;
-    std::shared_ptr<ContextD> hit_momentum;
-    std::shared_ptr<ContextD> plane_hit_multiplicity;
-    std::shared_ptr<ContextD> plane_hit_id;
-    std::shared_ptr<ContextD> plane_hit_momentum;
-    std::shared_ptr<ContextD> plane_hit_pdg;
-    std::shared_ptr<ContextD> particle_multiplicity;
+  enum class HistId : std::uint8_t {
+    kMcMultiplicity,
+    kMcMomentum,
+    kHitMultiplicity,
+    kHitEdep,
+    kHitZ,
+    kHitDetector,
+    kHitMomentum,
+    kPlaneHitMultiplicity,
+    kPlaneHitId,
+    kPlaneHitMomentum,
+    kPlaneHitPdg,
+    kParticleMultiplicity,
+    kCount,
   };
 
-  std::string filename_;
-  std::shared_ptr<HistD> h_mc_multiplicity_, h_mc_momentum_;
-  std::shared_ptr<HistD> h_hit_multiplicity_, h_hit_edep_, h_hit_z_,
-      h_hit_detector_, h_hit_momentum_;
-  std::shared_ptr<HistD> h_plane_hit_multiplicity_, h_plane_hit_id_,
-      h_plane_hit_momentum_, h_plane_hit_pdg_;
-  std::shared_ptr<HistD> h_particle_multiplicity_;
-  FillerD f_mc_multiplicity_, f_mc_momentum_;
-  FillerD f_hit_multiplicity_, f_hit_edep_, f_hit_z_, f_hit_detector_,
-      f_hit_momentum_;
-  FillerD f_plane_hit_multiplicity_, f_plane_hit_id_, f_plane_hit_momentum_,
-      f_plane_hit_pdg_;
-  FillerD f_particle_multiplicity_;
-  tbb::enumerable_thread_specific<FillContexts> fill_contexts_;
+  static constexpr std::array<HistSpec, hist_idx(HistId::kCount)> kSpecs{{
+      {.name = "h_mc_multiplicity",
+       .title = "MC particles per event;N;Events",
+       .nbins = 200,
+       .low = -0.5,
+       .high = 199.5},
+      {.name = "h_mc_momentum",
+       .title = "MC particle |p|;|p| [GeV/c];Entries",
+       .nbins = 200,
+       .low = 0.,
+       .high = 500.},
+      {.name = "h_hit_multiplicity",
+       .title = "Sim hits per event (without scoring planes);N;Events",
+       .nbins = 1000,
+       .low = -0.5,
+       .high = 999.5},
+      {.name = "h_hit_edep",
+       .title = "Hit energy deposit;E_{dep} [GeV];Entries",
+       .nbins = 200,
+       .low = 0.,
+       .high = 1.0},
+      {.name = "h_hit_z",
+       .title = "Hit z position;z [mm];Entries",
+       .nbins = 200,
+       .low = -1000.,
+       .high = 12000.},
+      {.name = "h_hit_detector",
+       .title = "Hit detector ID;Detector ID;Entries",
+       .nbins = 100,
+       .low = -0.5,
+       .high = 99.5},
+      {.name = "h_hit_momentum",
+       .title = "Hit |p|;|p| [GeV/c];Entries",
+       .nbins = 200,
+       .low = 0.,
+       .high = 500.},
+      {.name = "h_plane_hit_multiplicity",
+       .title = "Scoring-plane hits per event;N;Events",
+       .nbins = 1000,
+       .low = -0.5,
+       .high = 999.5},
+      {.name = "h_plane_hit_id",
+       .title = "Scoring-plane hit plane id;Plane id;Entries",
+       .nbins = 1000,
+       .low = -0.5,
+       .high = 999.5},
+      {.name = "h_plane_hit_momentum",
+       .title = "Scoring-plane hit |p|;|p| [GeV/c];Entries",
+       .nbins = 200,
+       .low = 0.,
+       .high = 500.},
+      {.name = "h_plane_hit_pdg",
+       .title = "Scoring-plane hit PDG code;PDG;Entries",
+       .nbins = 12001,
+       .low = -kIonPdgBin - 0.5,
+       .high = kIonPdgBin + 0.5},
+      {.name = "h_particle_multiplicity",
+       .title = "Sim particles per event;N;Events",
+       .nbins = 1000,
+       .low = -0.5,
+       .high = 999.5},
+  }};
+
+  ConcurrentHistSet<hist_idx(HistId::kCount)> hists_;
 };
 
 // No-op observers for benchmarking pure framework overhead.

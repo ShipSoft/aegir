@@ -15,6 +15,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "SHiP/GeometryService/GeometryService.h"
@@ -86,17 +87,34 @@ PHLEX_REGISTER_PROVIDERS(s, config) {
   // Resolve relative/bare filenames via SHIPGEOMETRY_ROOT.
   // .filename() intentionally strips subdirectory components — the geometry
   // install layout is flat under share/geometry/.
-  if (!std::filesystem::exists(db_file)) {
-    auto resolved = std::filesystem::path(db_file).filename();
-    if (auto const* root = std::getenv("SHIPGEOMETRY_ROOT")) {
-      resolved = std::filesystem::path(root) / "share" / "geometry" / resolved;
-    }
-    if (std::filesystem::exists(resolved)) {
-      db_file = resolved.string();
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(db_file, ec)) {
+    auto const direct_reason = ec ? ec.message() : "not a regular file";
+    bool resolved = false;
+    std::string fallback_detail;
+    if (auto const* root =
+            std::getenv("SHIPGEOMETRY_ROOT");  // NOLINT(concurrency-mt-unsafe)
+        root != nullptr && *root != '\0') {
+      auto const candidate = std::filesystem::path(root) / "share" /
+                             "geometry" /
+                             std::filesystem::path(db_file).filename();
+      ec.clear();
+      if (std::filesystem::is_regular_file(candidate, ec)) {
+        db_file = candidate.string();
+        resolved = true;
+      } else {
+        auto const fallback_reason = ec ? ec.message() : "not a regular file";
+        fallback_detail = "; also tried '" + candidate.string() + "' (" +
+                          fallback_reason + ")";
+      }
     } else {
+      fallback_detail = "; SHIPGEOMETRY_ROOT is unset or empty";
+    }
+    if (!resolved) {
       throw std::runtime_error(
-          "Cannot locate geometry DB '" + db_file +
-          "'; set SHIPGEOMETRY_ROOT or provide an absolute path");
+          "Cannot locate geometry DB '" + db_file + "' (" + direct_reason +
+          ")" + fallback_detail +
+          "; set SHIPGEOMETRY_ROOT or provide an absolute path");
     }
   }
 

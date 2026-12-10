@@ -113,56 +113,64 @@ below the cut on the way, which aegir stops.
 To repeat the aegir side: `just bench-fixed-target` (needs the GeoModel
 geometry DB).
 
-### Without the pre-equilibrium stage
+### Nuclear de-excitation
 
-After that change, a large share of the time goes into the
-pre-equilibrium stage of nuclear de-excitation, which follows each hadronic
-interaction and emits low-energy nucleons and light ions. Skipping it saves
-about a third of the time with a 0.5 GeV cut and about half with a cut of 5
-to 20 GeV.
-`pre_equilibrium: false` skips it and hands the excited nucleus straight to
-evaporation. This is not what FairShip simulates, so it is off unless asked
-for.
+After that change, a large share of the time goes into nuclear
+de-excitation after each hadronic interaction: first the pre-equilibrium
+(pre-compound) stage, which emits low-energy nucleons and light ions, then
+evaporation, photon emission and break-up of what is left of the nucleus.
+`nuclear_deexcitation` sets how much of it is simulated:
+
+- `full` (the default) simulates both, as FairShip and Geant4 do.
+- `no_pre_equilibrium` skips the first stage and hands the excited nucleus
+  straight to evaporation.
+- `none` skips both. The nucleus emits nothing, and its excitation energy
+  becomes kinetic energy of the recoiling ion.
 
 Time per event on a different machine (AMD EPYC-Genoa virtual machine, one
 pinned core, wall time, 1020 minus 20 events, three repeats that agree to
-within 1 ms):
+within 1 ms), with the speed-up over `full` in brackets:
 
-| Energy cut | default | `pre_equilibrium: false` | Speed-up |
+| Energy cut | `full` | `no_pre_equilibrium` | `none` |
 |---:|---:|---:|---:|
-| 0.5 GeV | 116 ms | 78 ms | 1.5× |
-| 5 GeV | 64 ms | 33 ms | 1.9× |
-| 10 GeV | 38 ms | 19 ms | 2.0× |
-| 20 GeV | 23 ms | 12 ms | 1.9× |
+| 0.5 GeV | 113 ms | 78 ms (1.4×) | 49 ms (2.3×) |
+| 5 GeV | 63 ms | 33 ms (1.9×) | 8.6 ms (7.4×) |
+| 10 GeV | 37 ms | 20 ms (1.9×) | 5.6 ms (6.6×) |
+| 20 GeV | 22 ms | 12 ms (1.8×) | 4.2 ms (5.1×) |
 
 On the same machine, with 420 minus 20 events and a 0.5 GeV cut, FairShip
 took 0.13 s per event and aegir with the energy cut applied after the first
-step 0.33 s. The benchmark workflow takes the cut and the switch as
+step 0.33 s. The benchmark workflow takes the cut and the mode as
 top-level arguments:
 
 ```bash
 phlex -j 1 -c <(jsonnet --ext-str events=1020 --tla-code ecut=5 \
-    --tla-code pre_equilibrium=false workflows/fixed_target_st_bench.jsonnet)
+    --tla-str nuclear_deexcitation=none workflows/fixed_target_st_bench.jsonnet)
 ```
 
-Particles reaching the plane behind the hadron absorber above a 0.5 GeV
-cut, from batch runs of `fixed_target_production.jsonnet` with the same
-Pythia seeds for both settings, 2 000 000 events each. The difference is `false` relative to the default, with
-its uncertainty taken from the spread between seeds.
+Particles reaching the plane behind the hadron absorber above the cut, from
+batch runs of `fixed_target_production.jsonnet` with the same Pythia seeds
+for every mode: 2 000 000 events per mode with a 0.5 GeV cut, and
+1 000 000 with a 5 GeV cut. In brackets is the
+difference from `full`, with its uncertainty taken from the spread between
+seeds.
 
-| Particle | default | `pre_equilibrium: false` | Difference |
-|:---|---:|---:|---:|
-| neutrinos | 44 419 | 44 202 | −0.5 ± 0.7% |
-| neutrons | 8 964 | 9 042 | +0.9 ± 1.5% |
-| muons | 3 000 | 3 021 | +0.7 ± 2.4% |
-| protons | 672 | 676 | +0.6 ± 5.2% |
-| charged pions | 391 | 437 | +12 ± 7% |
+| Cut | Particle | `full` | `no_pre_equilibrium` | `none` |
+|---:|:---|---:|---:|---:|
+| 0.5 GeV | neutrinos | 44 419 | 44 202 (−0.5 ± 0.7%) | 44 367 (−0.1 ± 0.7%) |
+| | neutrons | 8 964 | 9 042 (+0.9 ± 1.5%) | 9 110 (+1.6 ± 1.5%) |
+| | muons | 3 000 | 3 021 (+0.7 ± 2.4%) | 2 918 (−2.7 ± 2.3%) |
+| | protons | 672 | 676 (+0.6 ± 5.2%) | 655 (−2.5 ± 5.1%) |
+| | charged pions | 391 | 437 (+12 ± 7%) | 386 (−1.3 ± 7.5%) |
+| 5 GeV | neutrinos | 717 | | 717 (+0.0 ± 4.4%) |
+| | muons | 558 | | 541 (−3.0 ± 5.1%) |
 
-Neutrinos, neutrons, muons and protons agree within the statistical
-uncertainty. Charged pions are 12 ± 7% more frequent with `false`, a
-difference of 1.7 standard deviations. The momentum spectra of all five
-agree. The rarer species (kaons, K⁰L, photons) agree within 2 standard
-deviations. Higher energy cuts have not been compared.
+All agree within the statistical uncertainty, except charged pions with
+`no_pre_equilibrium`: 12 ± 7% more frequent, a difference of 1.7 standard
+deviations. The momentum spectra all agree. The rarer species (kaons, K⁰L,
+photons) agree within 2 standard deviations. Only the plane behind the
+hadron absorber was compared, not detector-level quantities, and not the 10
+and 20 GeV cuts.
 
 ## Geant4: single-threaded vs multi-threaded (historical)
 

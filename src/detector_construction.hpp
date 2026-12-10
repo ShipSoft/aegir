@@ -22,6 +22,7 @@
 #include <G4SDManager.hh>
 #include <G4String.hh>
 #include <G4VUserDetectorConstruction.hh>
+#include <cstddef>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -70,6 +71,44 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
       }
     }
     return volumes;
+  }
+
+  // Fails if a sensitive_volumes entry gives its detector id to no volume:
+  // its pattern matches no detector volume, or every volume it matches goes
+  // to an earlier entry, since the first match wins. The run would otherwise
+  // complete with no hits for that detector, which looks the same as the
+  // particles having missed it. Unmatched production-cut and field patterns
+  // are errors for the same reason.
+  void check_sensitive_volumes() const {
+    auto const& sensitive_volumes = source_->sensitiveVolumes();
+    std::vector<bool> matches_any(sensitive_volumes.size(), false);
+    std::vector<bool> labels_any(sensitive_volumes.size(), false);
+    for (auto const* lv : detector_volumes()) {
+      bool labelled = false;
+      for (std::size_t i = 0; i < sensitive_volumes.size(); ++i) {
+        std::string_view const pattern{sensitive_volumes[i].pattern};
+        if (G4StrUtil::contains(lv->GetName(), pattern)) {
+          matches_any[i] = true;
+          if (!labelled) {
+            labels_any[i] = true;
+            labelled = true;
+          }
+        }
+      }
+    }
+    for (std::size_t i = 0; i < sensitive_volumes.size(); ++i) {
+      auto const& pattern = sensitive_volumes[i].pattern;
+      if (!matches_any[i]) {
+        sensitive_volume_error(
+            i, std::format("pattern '{}' matches no logical volumes", pattern));
+      }
+      if (!labels_any[i]) {
+        sensitive_volume_error(
+            i, std::format("pattern '{}' matches only volumes that an earlier "
+                           "entry already labels",
+                           pattern));
+      }
+    }
   }
 
   // The `sensitive_volumes` entry of `lv`: the first one whose pattern its
@@ -200,7 +239,9 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
 
     // Here rather than in ConstructSDandField, which runs once per worker
     // thread: the geometry is the same for all of them, so match and check
-    // it once.
+    // it once. check_sensitive_volumes() comes first, so that an entry
+    // labelling no volume fails with its own message, before the id checks.
+    check_sensitive_volumes();
     match_sensitive_volumes();
     check_sensitive_ids(world);
 

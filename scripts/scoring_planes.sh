@@ -539,6 +539,24 @@ expect_failure unknown_keep "unknown keep_particles 'hits'" \
   "{ keep_particles: 'hits' }"
 expect_failure ancestry_with_ke_cut "set particle_ke_cut to 0" \
   "{ keep_particles: 'hit_ancestry', particle_ke_cut: 1.0 }"
+expect_failure unknown_sd_mode "unknown sd_mode 'invalid'" \
+  "{ sd_mode: 'invalid' }"
+expect_failure zero_concurrency "concurrency must be at least 1" \
+  "{ concurrency: 0 }"
+expect_failure negative_ke_threshold "ke_threshold must not be negative" \
+  "{ ke_threshold: -1.0 }"
+expect_failure negative_energy_cut "energy_cut_threshold must not be negative" \
+  "{ energy_cut_threshold: -1.0 }"
+expect_failure negative_particle_ke_cut "particle_ke_cut must not be negative" \
+  "{ particle_ke_cut: -1.0 }"
+expect_failure negative_progress_interval "progress_interval must not be negative" \
+  "{ progress_interval: -1 }"
+expect_failure empty_region_pattern "region pattern must not be empty" \
+  "{ regions: { '': 1.0 } }"
+expect_failure zero_region_cut "production cut must be positive" \
+  "{ regions: { Target: 0.0 } }"
+expect_failure negative_region_cut "production cut must be positive" \
+  "{ regions: { Target: -5.0 } }"
 
 # The production workflow needs the GeoModel geometry DB to run, so only
 # check that it evaluates to the plane and particle settings it promises.

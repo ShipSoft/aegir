@@ -23,6 +23,7 @@
 #include <G4String.hh>
 #include <G4VUserDetectorConstruction.hh>
 #include <format>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -54,6 +55,13 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
   // The sensitive volumes and their ids, matched once in Construct() and
   // read by every thread's ConstructSDandField.
   SensitiveVolumeIds sensitive_;
+  // Field regions and their matched logical volumes, matched once in
+  // Construct() and read by every thread's ConstructSDandField.
+  struct MatchedFieldRegion {
+    std::shared_ptr<SHiP::IFieldEvaluator> field;
+    std::vector<G4LogicalVolume*> volumes;
+  };
+  std::vector<MatchedFieldRegion> field_regions_;
   // The scoring planes' parallel world, or null without planes. Owned by
   // G4VUserDetectorConstruction once registered (leaked with it, like the
   // rest of the Geant4 setup).
@@ -143,6 +151,78 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     }
   }
 
+  // Matches each configured field region's volume_pattern against the detector
+  // volumes once during Construct(). Empty or unmatched patterns fail here
+  // (caught as a sticky init error on the master) rather than per worker.
+  void match_field_regions() {
+    field_regions_.clear();
+    auto const volumes = detector_volumes();
+    for (auto const& fr : field_source_->regions()) {
+      if (fr.volume_pattern.empty()) {
+        throw std::invalid_argument("Field region '" + fr.name +
+                                    "': volume_pattern must not be empty");
+      }
+      MatchedFieldRegion matched{.field = fr.field};
+      for (auto* lv : volumes) {
+        if (G4StrUtil::contains(lv->GetName(),
+                                std::string_view{fr.volume_pattern})) {
+          matched.volumes.push_back(lv);
+        }
+      }
+      if (matched.volumes.empty()) {
+        throw std::runtime_error("Field region '" + fr.name +
+                                 "': volume_pattern '" + fr.volume_pattern +
+                                 "' matches no logical volumes");
+      }
+      field_regions_.push_back(std::move(matched));
+    }
+  }
+
+  // Validate and create the configured production-cut regions on the
+  // geometry-creating thread before any worker builds its physics tables.
+  void create_regions() const {
+    for (auto const& [pattern, cut] : regions_) {
+      if (pattern.empty()) {
+        throw std::invalid_argument(
+            "Production-cut region pattern must not be empty");
+      }
+      if (!(cut > SHiP::Length::zero())) {
+        throw std::invalid_argument("Production-cut region '" + pattern +
+                                    "': production cut must be positive");
+      }
+    }
+    struct MatchedRegion {
+      std::string const* pattern = nullptr;
+      SHiP::Length cut = SHiP::Length::zero();
+      std::vector<G4LogicalVolume*> volumes;
+    };
+    std::vector<MatchedRegion> matched;
+    matched.reserve(regions_.size());
+    for (auto const& [pattern, cut] : regions_) {
+      std::vector<G4LogicalVolume*> volumes;
+      for (auto* lv : *G4LogicalVolumeStore::GetInstance()) {
+        if (G4StrUtil::contains(lv->GetName(), std::string_view{pattern})) {
+          volumes.push_back(lv);
+        }
+      }
+      if (volumes.empty()) {
+        throw std::runtime_error("Production-cut region '" + pattern +
+                                 "' matches no logical volumes");
+      }
+      matched.push_back(
+          {.pattern = &pattern, .cut = cut, .volumes = std::move(volumes)});
+    }
+    for (auto const& r : matched) {
+      auto* region = new G4Region(*r.pattern);
+      auto* cuts = new G4ProductionCuts();
+      cuts->SetProductionCut(SHiP::aegir::clhep::g4(r.cut));
+      region->SetProductionCuts(cuts);
+      for (auto* lv : r.volumes) {
+        region->AddRootLogicalVolume(lv);
+      }
+    }
+  }
+
  public:
   ConfigurableDetectorConstruction(
       IGeometrySource const& source, SHiP::IFieldSource const& field_source,
@@ -180,36 +260,21 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     // while ConstructSDandField runs on worker threads (#80). Construct()
     // is also the canonical Geant4 place: the regions exist before any
     // worker builds its per-region physics tables.
-    for (auto const& [pattern, cut] : regions_) {
-      auto* region = new G4Region(pattern);
-      auto* cuts = new G4ProductionCuts();
-      cuts->SetProductionCut(SHiP::aegir::clhep::g4(cut));
-      region->SetProductionCuts(cuts);
-      bool matched = false;
-      for (auto* lv : *G4LogicalVolumeStore::GetInstance()) {
-        if (G4StrUtil::contains(lv->GetName(), std::string_view{pattern})) {
-          region->AddRootLogicalVolume(lv);
-          matched = true;
-        }
-      }
-      if (!matched) {
-        throw std::runtime_error("Production-cut region '" + pattern +
-                                 "' matches no logical volumes");
-      }
-    }
+    create_regions();
 
     // Here rather than in ConstructSDandField, which runs once per worker
     // thread: the geometry is the same for all of them, so match and check
     // it once.
     match_sensitive_volumes();
     check_sensitive_ids(world);
+    match_field_regions();
 
     return world;
   }
 
   void ConstructSDandField() override {
-    // Construct() matched and checked the sensitive volumes, before any
-    // worker thread runs this; nothing here can fail.
+    // Construct() matched and checked the sensitive volumes and field regions
+    // before any worker thread runs this; nothing here can fail.
     G4VSensitiveDetector* sd = nullptr;
     if (sd_mode_ == SDMode::crossing) {
       sd = new CrossingSD("CrossingSD", &sensitive_, ke_threshold_);
@@ -222,28 +287,17 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
       lv->SetSensitiveDetector(sd);
     }
 
-    auto const volumes = detector_volumes();
-
-    // Install per-magnet G4FieldManagers on every logical volume whose name
-    // contains the configured pattern. Outside these volumes Geant4 never
-    // invokes the field, so drift regions stay cost-free. An unmatched
-    // pattern is treated as a hard configuration error (wrong field setup is
-    // a silent physics bug otherwise).
-    for (auto const& fr : field_source_->regions()) {
+    // Install per-magnet G4FieldManagers on every matched logical volume.
+    // Outside these volumes Geant4 never invokes the field, so drift regions
+    // stay cost-free. match_field_regions() guarantees fr.volumes is non-empty,
+    // so fmgr is always attached to at least one logical volume (and Geant4
+    // intentionally keeps per-worker field managers for the run's lifetime).
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
+    for (auto const& fr : field_regions_) {
       auto* adapter = new SHiP::G4MagFieldAdapter(fr.field);
       auto* fmgr = new G4FieldManager(adapter);
-      bool matched = false;
-      for (auto* lv : volumes) {
-        if (G4StrUtil::contains(lv->GetName(),
-                                std::string_view{fr.volume_pattern})) {
-          lv->SetFieldManager(fmgr, /*forceToAllDaughters=*/true);
-          matched = true;
-        }
-      }
-      if (!matched) {
-        throw std::runtime_error("Field region '" + fr.name +
-                                 "': volume_pattern '" + fr.volume_pattern +
-                                 "' matches no logical volumes");
+      for (auto* lv : fr.volumes) {
+        lv->SetFieldManager(fmgr, /*forceToAllDaughters=*/true);
       }
     }
   }

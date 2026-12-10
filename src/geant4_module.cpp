@@ -18,6 +18,7 @@
 //   - No G4VUserPrimaryGeneratorAction — events built directly from MCParticle
 
 #include <Random123/philox.h>
+#include <oneapi/tbb/global_control.h>
 #include <spdlog/spdlog.h>
 
 #include <G4BuilderType.hh>
@@ -52,6 +53,7 @@
 #include <SHiP/MCParticle.hpp>
 #include <SHiP/SimResult.hpp>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -65,9 +67,9 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -83,7 +85,6 @@
 #include "phlex/core/product_selector.hpp"
 #include "phlex/model/handle.hpp"
 #include "phlex/module.hpp"
-#include "phlex/utilities/max_allowed_parallelism.hpp"
 #include "plane_particles.hpp"
 #include "scoring_planes.hpp"
 #include "seed_config.hpp"
@@ -127,6 +128,12 @@ class DirectActionInit : public G4VUserActionInitialization {
 // Per-thread G4 worker kernel (leaked at shutdown — G4 singleton teardown
 // is unsafe)
 thread_local G4WorkerRunManagerKernel* tl_kernel = nullptr;
+
+// Sticky per-thread worker init error: if init_worker() throws partway
+// through, the thread's Geant4 split-class state is already half-built and
+// retrying would double-register processes/SDs. Rethrow on later calls.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+thread_local std::exception_ptr tl_init_error;
 
 // Per-thread PDG code → G4ParticleDefinition cache
 thread_local std::unordered_map<int, G4ParticleDefinition*> tl_pdg_cache;
@@ -303,6 +310,9 @@ class Geant4Sim {
       std::rethrow_exception(init_error_);
     }
 
+    if (tl_init_error) {
+      std::rethrow_exception(tl_init_error);
+    }
     if (!tl_kernel) {
       init_worker();
     }
@@ -379,7 +389,7 @@ class Geant4Sim {
           continue;
         }
         auto const mom = SHiP::view::momentum(mc);
-        if (SHiP::aegir::magnitude(mom) <= SHiP::Momentum::zero()) {
+        if (!(SHiP::aegir::magnitude(mom) > SHiP::Momentum::zero())) {
           ++no_momentum;
           continue;
         }
@@ -585,59 +595,68 @@ class Geant4Sim {
   }
 
   void init_worker() {
-    AEGIR_TRACE_EVENT("g4", "init_worker");
-    int const id = next_thread_id_.fetch_add(1);
-    // TBB does not promise that the same OS threads serve this transform
-    // for the whole run, so more kernels than configured slots can appear
-    // (each new thread that ever runs simulate builds one). Geant4 11
-    // tolerates thread ids beyond SetNumberOfThreads in this direct-
-    // injection flow, but each extra kernel costs memory and a fresh RNG
-    // stream — make it visible instead of silent.
-    if (id >= cfg_.concurrency) {
-      spdlog::warn(
-          "geant4: initialising worker kernel #{} beyond the {} configured "
-          "slots (TBB thread churn)",
-          id + 1, cfg_.concurrency);
-    }
-    AEGIR_TRACE_THREAD_NAME("g4_worker_" + std::to_string(id));
-    G4Threading::G4SetThreadId(id);
-    G4WorkerThread::BuildGeometryAndPhysicsVector();
+    try {
+      AEGIR_TRACE_EVENT("g4", "init_worker");
+      int const id = next_thread_id_.fetch_add(1);
+      // TBB does not promise that the same OS threads serve this transform
+      // for the whole run, so more kernels than configured slots can appear
+      // (each new thread that ever runs simulate builds one). Geant4 11
+      // tolerates thread ids beyond SetNumberOfThreads in this direct-
+      // injection flow, but each extra kernel costs memory and a fresh RNG
+      // stream — make it visible instead of silent.
+      if (id >= cfg_.concurrency) {
+        spdlog::warn(
+            "geant4: initialising worker kernel #{} beyond the {} configured "
+            "slots (TBB thread churn)",
+            id + 1, cfg_.concurrency);
+      }
+      AEGIR_TRACE_THREAD_NAME("g4_worker_" + std::to_string(id));
+      G4Threading::G4SetThreadId(id);
+      G4WorkerThread::BuildGeometryAndPhysicsVector();
 
-    tl_kernel = new G4WorkerRunManagerKernel();
-    // Also registers the master's parallel worlds (the scoring planes) with
-    // this thread's transportation manager, before the physics list's
-    // G4ParallelWorldProcess looks them up.
-    tl_kernel->WorkerDefineWorldVolume(world_pv_);
-    // As G4WorkerRunManager::InitializeGeometry does: with parallel worlds,
-    // InitializePhysics must build the same coupled transportation as the
-    // master's.
-    tl_kernel->SetNumberOfParallelWorld(
-        G4MTRunManager::GetMasterRunManagerKernel()
-            ->GetNumberOfParallelWorld());
+      auto* kernel = new G4WorkerRunManagerKernel();
+      // Also registers the master's parallel worlds (the scoring planes) with
+      // this thread's transportation manager, before the physics list's
+      // G4ParallelWorldProcess looks them up.
+      kernel->WorkerDefineWorldVolume(world_pv_);
+      // As G4WorkerRunManager::InitializeGeometry does: with parallel worlds,
+      // InitializePhysics must build the same coupled transportation as the
+      // master's.
+      kernel->SetNumberOfParallelWorld(
+          G4MTRunManager::GetMasterRunManagerKernel()
+              ->GetNumberOfParallelWorld());
 
-    physics_list_->InitializeWorker();
-    tl_kernel->SetPhysics(physics_list_);
-    tl_kernel->InitializePhysics();
+      physics_list_->InitializeWorker();
+      kernel->SetPhysics(physics_list_);
+      kernel->InitializePhysics();
 
-    detector_->ConstructSDandField();
-    detector_->ConstructParallelSD();
+      detector_->ConstructSDandField();
+      detector_->ConstructParallelSD();
 
-    auto* evt_mgr = tl_kernel->GetEventManager();
-    evt_mgr->SetUserAction(
-        new TrackingAction(cfg_.particle_ke_cut, record_particles_));
-    if (cfg_.energy_cut) {
-      evt_mgr->SetUserAction(new EnergyCutAction(cfg_.energy_cut_threshold));
+      auto* evt_mgr = kernel->GetEventManager();
       evt_mgr->SetUserAction(
-          new EnergyCutStackingAction(cfg_.energy_cut_threshold));
+          new TrackingAction(cfg_.particle_ke_cut, record_particles_));
+      if (cfg_.energy_cut) {
+        evt_mgr->SetUserAction(new EnergyCutAction(cfg_.energy_cut_threshold));
+        evt_mgr->SetUserAction(
+            new EnergyCutStackingAction(cfg_.energy_cut_threshold));
+      }
+
+      kernel->RunInitialization();
+      G4StateManager::GetStateManager()->SetNewState(G4State_GeomClosed);
+
+      // Publish only after full initialisation succeeds, so a throw partway
+      // through never leaves a half-initialised tl_kernel.
+      tl_kernel = kernel;
+
+      // Count only here, once the kernel is fully built: next_thread_id_ is
+      // bumped on entry (to allocate the thread id) and would overcount a
+      // worker whose init_worker threw partway through.
+      built_kernels_.fetch_add(1);
+    } catch (...) {
+      tl_init_error = std::current_exception();
+      throw;
     }
-
-    tl_kernel->RunInitialization();
-    G4StateManager::GetStateManager()->SetNewState(G4State_GeomClosed);
-
-    // Count only here, once the kernel is fully built: next_thread_id_ is
-    // bumped on entry (to allocate the thread id) and would overcount a worker
-    // whose init_worker threw partway through.
-    built_kernels_.fetch_add(1);
   }
 
   Geant4SimConfig cfg_;
@@ -726,10 +745,14 @@ void read_plane_shape(phlex::configuration const& entry,
 std::vector<ScoringPlaneConfig> read_scoring_planes(
     phlex::configuration const& config) {
   namespace su = SHiP::units;
-  static std::unordered_set<std::string> const known_keys{
-      "name",  "id",           "shape",  "half_x",          "half_y",
-      "r_min", "r_max",        "half_z", "position",        "after_volume",
-      "gap",   "ke_threshold", "kill",   "record_particles"};
+  using std::literals::string_view_literals::operator""sv;
+  constexpr std::array known_keys{"name"sv,     "id"sv,
+                                  "shape"sv,    "half_x"sv,
+                                  "half_y"sv,   "r_min"sv,
+                                  "r_max"sv,    "half_z"sv,
+                                  "position"sv, "after_volume"sv,
+                                  "gap"sv,      "ke_threshold"sv,
+                                  "kill"sv,     "record_particles"sv};
 
   std::vector<ScoringPlaneConfig> planes;
   auto const entries = config.get_if_present<std::vector<phlex::configuration>>(
@@ -749,7 +772,7 @@ std::vector<ScoringPlaneConfig> read_scoring_planes(
                                   " (counting from 0) has no 'name'");
     }
     for (auto const& key : entry.keys()) {
-      if (!known_keys.contains(key)) {
+      if (!std::ranges::contains(known_keys, key)) {
         plane_error(plane.name, "unknown key '" + key + "'");
       }
     }
@@ -765,6 +788,10 @@ std::vector<ScoringPlaneConfig> read_scoring_planes(
             entry.get_if_present<std::vector<double>>("position")) {
       if (pos->size() != 3) {
         plane_error(plane.name, "position needs 3 values [x, y, z] (mm)");
+      }
+      if (!std::ranges::all_of(*pos,
+                               [](double v) { return std::isfinite(v); })) {
+        plane_error(plane.name, "position values must be finite");
       }
       plane.position =
           SHiP::vec_of<SHiP::Length>({(*pos)[0], (*pos)[1], (*pos)[2]});
@@ -783,6 +810,62 @@ std::vector<ScoringPlaneConfig> read_scoring_planes(
   return planes;
 }
 
+SDMode parse_sd_mode(std::string const& sd_mode_str) {
+  if (sd_mode_str == "scoring") {
+    return SDMode::scoring;
+  }
+  if (sd_mode_str == "crossing") {
+    return SDMode::crossing;
+  }
+  throw std::invalid_argument("geant4_module: unknown sd_mode '" + sd_mode_str +
+                              "' (expected 'scoring' or 'crossing')");
+}
+
+void validate_config(Geant4SimConfig const& cfg) {
+  if (cfg.concurrency < 1) {
+    throw std::invalid_argument(
+        "geant4_module: concurrency must be at least 1, got " +
+        std::to_string(cfg.concurrency));
+  }
+  auto const zero = SHiP::Energy::zero();
+  if (!(cfg.ke_threshold >= zero)) {
+    throw std::invalid_argument(
+        "geant4_module: ke_threshold must not be negative");
+  }
+  if (!(cfg.energy_cut_threshold >= zero)) {
+    throw std::invalid_argument(
+        "geant4_module: energy_cut_threshold must not be negative");
+  }
+  if (!(cfg.particle_ke_cut >= zero)) {
+    throw std::invalid_argument(
+        "geant4_module: particle_ke_cut must not be negative");
+  }
+  // 0 disables periodic progress logging.
+  if (cfg.progress_interval < 0) {
+    throw std::invalid_argument(
+        "geant4_module: progress_interval must not be negative, got " +
+        std::to_string(cfg.progress_interval));
+  }
+  for (auto const& [pattern, cut] : cfg.regions) {
+    if (pattern.empty()) {
+      throw std::invalid_argument(
+          "geant4_module: production-cut region pattern must not be empty");
+    }
+    if (!(cut > SHiP::Length::zero())) {
+      throw std::invalid_argument("geant4_module: production-cut region '" +
+                                  pattern +
+                                  "': production cut must be positive");
+    }
+  }
+  // The pruning needs every ancestor recorded: with a particle_ke_cut, a
+  // skipped ancestor would leave its descendants' parent ids dangling.
+  if (cfg.keep_hit_ancestry && cfg.particle_ke_cut > zero) {
+    throw std::invalid_argument(
+        "geant4_module: keep_particles 'hit_ancestry' needs every ancestor "
+        "recorded; set particle_ke_cut to 0");
+  }
+}
+
 }  // namespace
 
 PHLEX_REGISTER_ALGORITHMS(m, config) {
@@ -790,8 +873,8 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
 
   namespace su = SHiP::units;
 
-  auto const sd_mode_str =
-      config.get<std::string>("sd_mode", std::string{"scoring"});
+  auto const sd_mode =
+      parse_sd_mode(config.get<std::string>("sd_mode", std::string{"scoring"}));
   auto const ke_threshold =
       SHiP::aegir::get_quantity(config, "ke_threshold", 0.0 * su::GeV);
   auto const regions_map = config.get<std::map<std::string, double>>(
@@ -807,7 +890,8 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
   // the framework parallelism starves the graph: the extra worker slots
   // never run concurrently but G4 still initialises kernels for them.
   auto const active_parallelism =
-      static_cast<int>(detail::max_allowed_parallelism::active_value());
+      static_cast<int>(tbb::global_control::active_value(
+          tbb::global_control::max_allowed_parallelism));
 
   auto const seed = SHiP::aegir::resolve_seed(config, "geant4");
 
@@ -827,7 +911,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
       .verbosity = config.get<int>("verbosity", 0),
       .concurrency = config.get<int>("concurrency", int{active_parallelism}),
       .seed = seed,
-      .sd_mode = sd_mode_str == "crossing" ? SDMode::crossing : SDMode::scoring,
+      .sd_mode = sd_mode,
       .ke_threshold = ke_threshold,
       .energy_cut = config.get<bool>("energy_cut", false),
       .energy_cut_threshold = SHiP::aegir::get_quantity(
@@ -843,13 +927,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
       .progress_interval = config.get<int>("progress_interval", 100),
   };
 
-  // The pruning needs every ancestor recorded: with a particle_ke_cut, a
-  // skipped ancestor would leave its descendants' parent ids dangling.
-  if (cfg.keep_hit_ancestry && cfg.particle_ke_cut > SHiP::Energy::zero()) {
-    throw std::invalid_argument(
-        "geant4_module: keep_particles 'hit_ancestry' needs every ancestor "
-        "recorded; set particle_ke_cut to 0");
-  }
+  validate_config(cfg);
 
   if (cfg.concurrency > active_parallelism) {
     spdlog::warn(

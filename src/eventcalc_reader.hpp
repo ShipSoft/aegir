@@ -69,8 +69,9 @@ struct DecayEvent {
 [[nodiscard]] inline SHiP::Time flight_time(
     SHiP::Vec3<SHiP::Length> const& vertex_from_target, Particle const& llp) {
   auto const p = SHiP::aegir::magnitude(llp.momentum);
-  if (p <= SHiP::Momentum::zero() || llp.energy <= SHiP::Energy::zero())
+  if (p <= SHiP::Momentum::zero() || llp.energy <= SHiP::Energy::zero()) {
     return SHiP::Time::zero();
+  }
   auto const beta = std::min((p * su::c / llp.energy).in(mp_units::one),
                              1.0 * mp_units::one);  // v/c
   return (SHiP::aegir::magnitude(vertex_from_target) / (beta * su::c))
@@ -101,7 +102,9 @@ inline void parse_row(std::string const& line, std::vector<double>* out) {
   while (true) {
     char* next = nullptr;
     double const value = std::strtod(cursor, &next);
-    if (next == cursor) break;
+    if (next == cursor) {
+      break;
+    }
     out->push_back(value);
     cursor = next;
   }
@@ -118,8 +121,9 @@ class Reader {
  public:
   explicit Reader(std::string const& file) : file_name_{file} {
     std::ifstream in{file};
-    if (!in.is_open())
+    if (!in.is_open()) {
       throw std::runtime_error("eventcalc_source: cannot open '" + file + "'");
+    }
 
     std::string line;
     std::vector<double> values;
@@ -130,11 +134,14 @@ class Reader {
     // scripts/count_eventcalc_events.py. A CRLF line ending needs no care:
     // strtod skips the '\r' like any other whitespace.
     while (std::getline(in, line)) {
-      if (line.starts_with('#') || line.starts_with("Sampled")) continue;
+      if (line.starts_with('#') || line.starts_with("Sampled")) {
+        continue;
+      }
 
       detail::parse_row(line, &values);
-      if (values.size() < detail::kMotherColumns + detail::kDaughterColumns)
+      if (values.size() < detail::kMotherColumns + detail::kDaughterColumns) {
         continue;
+      }
 
       DecayEvent event;
       event.llp.momentum = {values[0] * su::GeV_per_c,
@@ -152,7 +159,9 @@ class Reader {
       for (std::size_t i = detail::kMotherColumns;
            i + detail::kDaughterColumns - 1 < values.size();
            i += detail::kDaughterColumns) {
-        if (detail::is_padding(values[i + 5])) break;
+        if (detail::is_padding(values[i + 5])) {
+          break;
+        }
         Particle daughter;
         daughter.momentum = {values[i] * su::GeV_per_c,
                              values[i + 1] * su::GeV_per_c,
@@ -165,10 +174,11 @@ class Reader {
       events_.push_back(std::move(event));
     }
 
-    if (events_.empty())
+    if (events_.empty()) {
       throw std::runtime_error("eventcalc_source: no decay rows in '" + file +
                                "' — is this an EventCalc <LLP>_..._data.dat "
                                "file?");
+    }
   }
 
   [[nodiscard]] std::string const& file_name() const { return file_name_; }

@@ -95,7 +95,9 @@ class EventCalcSource {
     // hold, and the weight of an invisible decay still belongs in the
     // normalisation.
     for (auto const& d : event.daughters) {
-      if (skip_neutrinos_ && is_neutrino(d.pdg)) continue;
+      if (skip_neutrinos_ && is_neutrino(d.pdg)) {
+        continue;
+      }
       SHiP::MCParticle mc;
       mc.pdg_code = d.pdg;
       SHiP::view::set_momentum(mc, d.momentum);
@@ -117,20 +119,22 @@ class EventCalcSource {
   // EventCalc record even after splitting a file across jobs.
   SHiP::EventHeader header(phlex::data_cell_index const& id) const {
     auto const entry = entry_for(id);
-    return SHiP::EventHeader{reader_.at(entry).decay_probability,
-                             static_cast<std::int64_t>(entry)};
+    return SHiP::EventHeader{
+        .weight = reader_.at(entry).decay_probability,
+        .original_event_id = static_cast<std::int64_t>(entry)};
   }
 
  private:
   std::size_t entry_for(phlex::data_cell_index const& id) const {
     auto const entry = first_entry_ + static_cast<long long>(id.number());
-    if (entry < 0 || static_cast<std::size_t>(entry) >= reader_.size())
+    if (entry < 0 || static_cast<std::size_t>(entry) >= reader_.size()) {
       throw std::runtime_error(
           "eventcalc_source: input exhausted — the workflow requested event " +
           std::to_string(entry) + " but '" + reader_.file_name() +
           "' holds only " + std::to_string(reader_.size()) +
           " decays. Reduce the driver's event count (see "
           "scripts/count_eventcalc_events.py) or provide a larger file.");
+    }
     return static_cast<std::size_t>(entry);
   }
 
@@ -143,18 +147,22 @@ class EventCalcSource {
 }  // namespace
 
 PHLEX_REGISTER_PROVIDERS(s, config) {
-  auto file = config.get<std::string>("file");
-  auto first_entry = config.get<long>("first_entry", 0L);
-  if (first_entry < 0)
+  auto const file = config.get<std::string>("file");
+  auto const first_entry = config.get<long>("first_entry", 0L);
+  if (first_entry < 0) {
     throw std::runtime_error("eventcalc_source: first_entry must be >= 0");
+  }
 
   // Neutrinos are recorded by EventCalc but invisible to the detector;
   // tracking them costs time and yields nothing.
-  auto skip_neutrinos = config.get<bool>("skip_neutrinos", true);
+  auto const skip_neutrinos = config.get<bool>("skip_neutrinos", true);
 
-  auto offset_x = SHiP::aegir::get_quantity(config, "offset_x", 0.0 * su::mm);
-  auto offset_y = SHiP::aegir::get_quantity(config, "offset_y", 0.0 * su::mm);
-  auto offset_z = SHiP::aegir::get_quantity(config, "offset_z", 0.0 * su::mm);
+  auto const offset_x =
+      SHiP::aegir::get_quantity(config, "offset_x", 0.0 * su::mm);
+  auto const offset_y =
+      SHiP::aegir::get_quantity(config, "offset_y", 0.0 * su::mm);
+  auto const offset_z =
+      SHiP::aegir::get_quantity(config, "offset_z", 0.0 * su::mm);
 
   auto const source = std::make_shared<EventCalcSource const>(
       file, static_cast<long long>(first_entry), skip_neutrinos, offset_x,

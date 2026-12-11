@@ -6,8 +6,6 @@ local lib = import 'lib.libsonnet';
   stage: lib.stage,
   driver: lib.driver(std.parseInt(std.extVar('events'))),
   sources: {
-    field: lib.null_field,
-    geometry: lib.builtin_geometry,
     eventcalc: lib.eventcalc { file: std.extVar('infile') },
   },
   modules: {

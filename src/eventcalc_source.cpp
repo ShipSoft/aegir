@@ -11,9 +11,13 @@
 // decoupled from the aegir build; see docs/eventcalc.md for how to produce
 // the input files.
 //
-// The LLP itself is not emitted: Geant4 has no particle definition for an HNL
-// or a dark scalar, and the decay has already happened upstream. What is
-// tracked are the daughters, all originating at the decay vertex.
+// The LLP is the first entry of each event, with HepMC status 2 (decayed),
+// produced at the target at t = 0: Geant4 skips it, since it has no particle
+// definition for an HNL or a dark scalar and the decay has already happened,
+// but the truth record keeps its kinematics next to the weight. EventCalc
+// does not record the parent meson, so the record goes no further back. The
+// daughters follow, all from the decay vertex, with the LLP as their mother;
+// they are what Geant4 tracks.
 //
 // EventCalc rows are not equally probable — each carries the probability that
 // its LLP decays inside the volume — so the source also publishes an
@@ -66,19 +70,30 @@ class EventCalcSource {
         SHiP::aegir::eventcalc::flight_time(event.vertex, event.llp);
 
     // The offset shifts into the frame of the configured geometry provider,
-    // should the two origins differ.
+    // should the two origins differ; the target, the EventCalc origin, is
+    // then at the offset itself.
     SHiP::Vec3<SHiP::Length> const vertex{event.vertex[0] + offset_[0],
                                           event.vertex[1] + offset_[1],
                                           event.vertex[2] + offset_[2]};
 
-    // An event may come out empty: every daughter a neutrino with
-    // skip_neutrinos set (e.g. N -> nu nu nu), or a row whose product groups
-    // are all padding. It is still emitted, never skipped: events must stay
-    // one-to-one with input rows for original_event_id to hold, and the
-    // weight of an invisible decay still belongs in the normalisation.
     std::vector<SHiP::MCParticle> particles;
-    particles.reserve(event.daughters.size());
+    particles.reserve(event.daughters.size() + 1);
 
+    SHiP::MCParticle llp;
+    llp.pdg_code = event.llp.pdg;
+    SHiP::view::set_momentum(llp, event.llp.momentum);
+    SHiP::view::set_energy(llp, event.llp.energy);
+    SHiP::view::set_vertex(llp, offset_);
+    SHiP::view::set_time(llp, SHiP::Time::zero());
+    llp.status = SHiP::aegir::hepmc::decayed;
+    particles.push_back(llp);
+
+    // An event may have nothing for Geant4 to track: every daughter a
+    // neutrino with skip_neutrinos set (e.g. N -> nu nu nu), or a row whose
+    // product groups are all padding. It is still emitted, never skipped:
+    // events must stay one-to-one with input rows for original_event_id to
+    // hold, and the weight of an invisible decay still belongs in the
+    // normalisation.
     for (auto const& d : event.daughters) {
       if (skip_neutrinos_ && is_neutrino(d.pdg)) continue;
       SHiP::MCParticle mc;
@@ -87,7 +102,8 @@ class EventCalcSource {
       SHiP::view::set_energy(mc, d.energy);
       SHiP::view::set_vertex(mc, vertex);
       SHiP::view::set_time(mc, time);
-      mc.mother_id = -1;
+      mc.mother_id = 0;
+      mc.mothers = {0};
       mc.status = SHiP::aegir::hepmc::final_state;
       particles.push_back(mc);
     }

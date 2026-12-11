@@ -163,12 +163,15 @@ the timing detector.
 `skip_neutrinos` drops daughter neutrinos by default: EventCalc records them
 for completeness, Geant4 will happily track them, and they deposit nothing.
 
-The LLP itself is not emitted. Geant4 has no particle definition for an HNL or
-a dark scalar, and the decay has already happened upstream, so there is nothing
-to track. Its kinematics are recoverable where they are needed: for a fully
-recorded decay the daughter four-momenta sum to the LLP's, and
-`EventHeader::original_event_id` identifies the input row when they do not —
-`skip_neutrinos` having removed an invisible daughter, for instance.
+The LLP is the first entry of each event's `mc_particles`, with HepMC status
+2 (decayed), its momentum and energy from the record, produced at the target
+(the EventCalc origin, shifted by `offset_*`) at $t = 0$. Geant4 tracks only
+status-1 entries, so it skips the LLP; it has no particle definition for an
+HNL or a dark scalar anyway, and the decay has already happened. The truth
+record keeps the LLP's kinematics next to the weight, even when
+`skip_neutrinos` has removed an invisible daughter. Every daughter has the LLP
+as its mother (`mother_id` 0, `mothers` `{0}`). EventCalc does not record the
+parent meson, so the record goes no further back than the LLP.
 
 ## Weights
 

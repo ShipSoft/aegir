@@ -8,8 +8,9 @@
 # drives the plugin through Phlex on the test fixture and asserts the
 # behaviours that live in the source rather than in the reader: the whole file
 # can be read, running past the end throws the exhaustion error instead of
-# emitting empty events, first_entry offsets into the file, and the products
-# carry the job's stage, `phlex --stage` included.
+# emitting empty events, first_entry offsets into the file, the products
+# carry the job's stage, `phlex --stage` included, and the record holds the
+# LLP, untracked, ahead of its daughters.
 #
 # The config is written here rather than reusing workflows/eventcalc_only.jsonnet
 # because first_entry is not an ext-str of that workflow, and because a noop
@@ -26,14 +27,20 @@ trap 'rm -rf "$workdir"' EXIT
 
 # Run the plugin over `events` rows starting at `first_entry`; further
 # arguments go to phlex. With `probe` set, the stage_probe plugin
-# (tests/stage_probe.cpp) requires the products from that stage. Echoes
-# phlex's combined output and returns its exit status.
+# (tests/stage_probe.cpp) requires the products from that stage. With
+# `simout` set, mc_particles and event_header are written there instead of
+# being dropped. Echoes phlex's combined output and returns its exit status.
 run_eventcalc() {
   local events=$1 first_entry=$2
   shift 2
   local probe_module=''
   if [[ -n "${probe:-}" ]]; then
     probe_module="probe: { cpp: 'stage_probe', stage: '${probe}' },"
+  fi
+  local output="output: { cpp: 'sim_output_module', mode: 'noop' },"
+  if [[ -n "${simout:-}" ]]; then
+    output="output: { cpp: 'sim_output_module', mode: 'mc_only',
+      rntuple_file: '${simout}', histo_file: '${simout}.histo.root' },"
   fi
   cat >"$workdir/config.jsonnet" <<EOF
 {
@@ -47,13 +54,11 @@ run_eventcalc() {
       cpp: 'eventcalc_source',
       file: '${fixture}',
       first_entry: ${first_entry},
+      offset_z: -55000.0,
     },
   },
   modules: {
-    output: {
-      cpp: 'sim_output_module',
-      mode: 'noop',
-    },
+    ${output}
     ${probe_module}
   },
 }
@@ -122,4 +127,58 @@ if out=$(probe=simulation run_eventcalc 1 0 --stage foo); then
   exit 1
 fi
 
-echo "eventcalc source check passed: full read, exhaustion error, first_entry offset, stage"
+# ---------------------------------------------------------------------------
+# 6. The record: each event starts with the LLP, HepMC status 2 so that
+#    Geant4 skips it, at the target (the offset origin) at t = 0, followed by
+#    its daughters, status 1, with the LLP as their mother. skip_neutrinos
+#    drops the nu_mu of row 1 and the nu_e that is row 4's only daughter,
+#    which leaves the LLP alone there; the weight and the row go to the
+#    header. The reader and views are kept alive until os._exit, which avoids
+#    a spurious PyROOT teardown crash.
+# ---------------------------------------------------------------------------
+if ! out=$(simout="$workdir/mc.root" run_eventcalc 6 0); then
+  echo "FAIL: writing the record of all 6 decays failed"
+  echo "$out"
+  exit 1
+fi
+cat >"$workdir/record.py" <<'EOF'
+import os
+import sys
+
+import ROOT
+
+reader = ROOT.RNTupleReader.Open("events", sys.argv[1])
+number = reader.GetView["std::uint64_t"]("event_number")
+mc = reader.GetView["std::vector<SHiP::MCParticle>"]("mc_particles")
+header = reader.GetView["SHiP::EventHeader"]("event_header")
+alive = [reader, number, mc, header]
+
+daughters = {0: [11, 211, -2212], 1: [11, 211], 2: [13, -13], 3: [13], 4: [], 5: [211]}
+failures = []
+for i in range(reader.GetNEntries()):
+    event = int(number(i))
+    particles = list(mc(i))
+    llp, rest = particles[0], particles[1:]
+    if (llp.pdg_code, llp.status, llp.mother_id, len(llp.mothers)) != (9900015, 2, -1, 0):
+        failures.append(f"event {event}: first entry is not the decayed LLP")
+    if list(llp.vertex) != [0.0, 0.0, -55000.0] or llp.time != 0.0:
+        failures.append(f"event {event}: LLP not at the offset origin at t = 0")
+    if [p.pdg_code for p in rest] != daughters[event]:
+        failures.append(f"event {event}: daughters {[p.pdg_code for p in rest]}")
+    for p in rest:
+        if (p.status, p.mother_id, list(p.mothers)) != (1, 0, [0]):
+            failures.append(f"event {event}: daughter {p.pdg_code} not a final-state child of the LLP")
+    h = header(i)
+    if h.original_event_id != event or abs(h.weight - 0.001 * (event + 1)) > 1e-12:
+        failures.append(f"event {event}: header ({h.weight}, {h.original_event_id})")
+if reader.GetNEntries() != 6:
+    failures.append(f"{reader.GetNEntries()} events written, expected 6")
+for f in failures:
+    print("FAIL:", f)
+
+sys.stdout.flush()
+os._exit(1 if failures else 0)
+EOF
+python3 "$workdir/record.py" "$workdir/mc.root"
+
+echo "eventcalc source check passed: full read, exhaustion error, first_entry offset, stage, record"

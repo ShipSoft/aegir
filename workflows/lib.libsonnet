@@ -102,6 +102,9 @@
     interaction_length: 191.9,  // mm
     tau0_threshold: 1.0,  // mm/c
     record: 'final_state',
+    // Important note for reweighting: the boost is ONLY applied to primary processes in
+    // Pythia, and not to secondary processes in Geant4
+    dimuon_br_factor: 1.0,  // boost in branching fractions of light resonances to dimuons
   },
 
   // Neutrino interactions pre-generated with GENIE, read from a rootracker

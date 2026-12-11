@@ -15,6 +15,7 @@
 #include <Pythia8/Pythia.h>
 
 #include <SHiP/Units.hpp>
+#include <array>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -69,6 +70,58 @@ void stabilise_long_lived(Pythia& pythia, PythiaTime tau0_threshold) {
     auto const& entry = it->second;  // ParticleDataEntryPtr (shared_ptr-like)
     if (entry && entry->tau0() > threshold) {
       entry->setMayDecay(false);
+    }
+  }
+}
+
+template <typename Pythia>
+void boost_dimuon_branching_ratios(Pythia& pythia, double boost) {
+  if (boost == 1.0) {
+    return;
+  }
+  if (boost <= 0.0) {
+    throw std::runtime_error(
+        "boost_dimuon_branching_ratios: "
+        "the boost in branching ratios must be higher than 0");
+  }
+
+  static constexpr std::array pdgs = {221, 223, 113, 331, 333};
+  for (const int pdg : pdgs) {
+    const auto entry = pythia.particleData.particleDataEntryPtr(pdg);
+    if (!entry) {
+      throw std::runtime_error("Unknown PDG: " + std::to_string(pdg));
+    }
+    // entry->rescaleBR(1.0);
+    // double brTarget = 0.0;
+    double br_open = 0.0;
+    double br_mumu = 0.0;
+
+    for (int i = 0; i < entry->sizeChannels(); ++i) {
+      const auto& ch = entry->channel(i);
+      if (ch.onMode() > 0) {
+        br_open += ch.bRatio();
+        if (ch.contains(13, -13)) {
+          br_mumu += ch.bRatio();
+        }
+      }
+    }
+    if (br_mumu == 0.0) {
+      continue;
+    }
+    if (boost * br_mumu >= br_open) {
+      throw std::runtime_error(
+          "Boosted branching ratio is higher than total "
+          "branching ratio for PDG " +
+          std::to_string(pdg));
+    }
+
+    const double other_scale =
+        (br_open - (boost * br_mumu)) / (br_open - br_mumu);
+    for (int i = 0; i < entry->sizeChannels(); ++i) {
+      auto& ch = entry->channel(i);
+      if (ch.onMode() > 0) {
+        ch.bRatio(ch.bRatio() * (ch.contains(13, -13) ? boost : other_scale));
+      }
     }
   }
 }

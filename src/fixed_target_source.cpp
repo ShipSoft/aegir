@@ -47,14 +47,16 @@ class FixedTargetSource {
                     int target_z, int target_a, SHiP::Length target_z_start,
                     SHiP::Length target_z_end, SHiP::Length interaction_length,
                     SHiP::aegir::PythiaTime tau0_threshold,
-                    SHiP::aegir::record_mode record, std::uint32_t seed)
+                    SHiP::aegir::record_mode record, std::uint32_t seed,
+                    double dimuon_br_factor)
       : target_z_{target_z},
         target_a_{target_a},
         target_z_start_{target_z_start},
         target_z_end_{target_z_end},
         interaction_length_{interaction_length},
         record_{record},
-        seed_{seed} {
+        seed_{seed},
+        dimuon_br_factor_{dimuon_br_factor} {
     // Both instances draw from Philox engines that generate() re-keys to the
     // event number before every event (see pythia_philox_engine.hpp). Pythia
     // also draws while initialising; distinct init sub-streams keep the two
@@ -74,6 +76,7 @@ class FixedTargetSource {
     configure_processes(*pythia_pp_);
     pythia_pp_->readString("Print:quiet = on");
     SHiP::aegir::stabilise_long_lived(*pythia_pp_, tau0_threshold);
+    SHiP::aegir::boost_dimuon_branching_ratios(*pythia_pp_, dimuon_br_factor_);
     pythia_pp_->init();
 
     // Neutron target (p-n)
@@ -83,6 +86,7 @@ class FixedTargetSource {
     configure_processes(*pythia_pn_);
     pythia_pn_->readString("Print:quiet = on");
     SHiP::aegir::stabilise_long_lived(*pythia_pn_, tau0_threshold);
+    SHiP::aegir::boost_dimuon_branching_ratios(*pythia_pn_, dimuon_br_factor_);
     pythia_pn_->init();
   }
 
@@ -131,6 +135,7 @@ class FixedTargetSource {
   std::unique_ptr<Pythia8::Pythia> pythia_pn_;
   SHiP::aegir::record_mode record_;
   std::uint32_t seed_;
+  double dimuon_br_factor_;
 };
 
 }  // namespace
@@ -160,10 +165,16 @@ PHLEX_REGISTER_PROVIDERS(s, config) {
       config.get<std::string>("record", std::string{"final_state"}),
       "fixed_target");
   auto seed = SHiP::aegir::resolve_seed(config, "fixed_target");
+  auto const dimuon_br_factor = config.get<double>("dimuon_br_factor", 1.0);
+
+  if (dimuon_br_factor != 1.0) {
+    spdlog::info("fixed_target: dimuon branching ratios boosted by {}",
+                 dimuon_br_factor);
+  }
 
   auto const source = std::make_shared<FixedTargetSource>(
       xml_dir, beam_energy, target_z, target_a, target_z_start, target_z_end,
-      interaction_length, tau0_threshold, record, seed);
+      interaction_length, tau0_threshold, record, seed, dimuon_br_factor);
   SHiP::aegir::provide_mc_particles(
       s, [source](data_cell_index const& id) { return source->generate(id); },
       concurrency::serial);

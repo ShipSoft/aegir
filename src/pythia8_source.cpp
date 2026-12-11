@@ -12,18 +12,19 @@
 #include <Pythia8/PythiaParallel.h>
 
 #include <SHiP/MCParticle.hpp>
+#include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <future>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <queue>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "mc_particle_source.hpp"
@@ -44,16 +45,20 @@ class Pythia8Source {
                 std::string const& process, SHiP::aegir::record_mode record,
                 std::uint32_t seed)
       : seed_{seed}, record_{record} {
+    SHiP::aegir::validate_pythia_xml_dir(xml_dir, "Pythia8Source");
     pythia_ = std::make_unique<Pythia8::Pythia>(xml_dir, false);
     // Philox engine re-keyed to the event number before every event, so the
     // events do not depend on the order they are processed in (see
     // pythia_philox_engine.hpp). Pythia also draws while initialising.
     engine_->reset(seed, SHiP::aegir::kPythiaInitStream, 0);
     pythia_->setRndmEnginePtr(engine_);
-    SHiP::aegir::configure_beams(*pythia_, 2212, 2212, beam_energy);
-    pythia_->readString(process + " = on");
-    pythia_->readString("Print:quiet = on");
-    pythia_->init();
+    SHiP::aegir::configure_beams(*pythia_, 2212, 2212, beam_energy,
+                                 "Pythia8Source");
+    SHiP::aegir::read_pythia_string(*pythia_, process + " = on",
+                                    "Pythia8Source");
+    SHiP::aegir::read_pythia_string(*pythia_, "Print:quiet = on",
+                                    "Pythia8Source");
+    SHiP::aegir::init_pythia(*pythia_, "Pythia8Source");
   }
 
   std::vector<SHiP::MCParticle> generate(phlex::data_cell_index const& id) {
@@ -97,27 +102,38 @@ class Pythia8MTSource {
       } guard{*this};
 
       try {
+        SHiP::aegir::validate_pythia_xml_dir(xml_dir, "Pythia8MTSource");
         Pythia8::PythiaParallel pythia(xml_dir, false);
-        SHiP::aegir::configure_beams(pythia, 2212, 2212, beam_energy);
-        pythia.readString(process + " = on");
-        pythia.readString("Print:quiet = on");
-        pythia.readString("Parallelism:numThreads = " +
-                          std::to_string(num_threads));
+        SHiP::aegir::configure_beams(pythia, 2212, 2212, beam_energy,
+                                     "Pythia8MTSource");
+        SHiP::aegir::read_pythia_string(pythia, process + " = on",
+                                        "Pythia8MTSource");
+        SHiP::aegir::read_pythia_string(pythia, "Print:quiet = on",
+                                        "Pythia8MTSource");
+        SHiP::aegir::read_pythia_string(
+            pythia, "Parallelism:numThreads = " + std::to_string(num_threads),
+            "Pythia8MTSource");
         // PythiaParallel seeds helper i with Random:seed + i; the headroom
         // keeps every helper inside the valid range. Per-run statistics are
         // reproducible per seed (helpers divide the events evenly by
         // default), but arrival order through the queue is not — compare
         // aggregates, not per-event content. The serial source (parallel:
         // false) is reproducible per event.
-        pythia.readString("Random:setSeed = on");
-        pythia.readString(
+        SHiP::aegir::read_pythia_string(pythia, "Random:setSeed = on",
+                                        "Pythia8MTSource");
+        SHiP::aegir::read_pythia_string(
+            pythia,
             "Random:seed = " +
-            std::to_string(SHiP::aegir::pythia_seed(seed, num_threads)));
-        pythia.init();
+                std::to_string(SHiP::aegir::pythia_seed(seed, num_threads)),
+            "Pythia8MTSource");
+        SHiP::aegir::init_pythia(pythia, "Pythia8MTSource");
 
         ready_promise_.set_value();
 
         pythia.run(num_events, [record, this](Pythia8::Pythia* p) {
+          if (stopping_.load(std::memory_order_relaxed)) {
+            return;
+          }
           auto particles = SHiP::aegir::extract_particles<SHiP::MCParticle>(
               p->event, SHiP::Length::zero(), record);
           push(std::move(particles));
@@ -143,7 +159,13 @@ class Pythia8MTSource {
     ready_future_.get();
   }
 
+  Pythia8MTSource(Pythia8MTSource const&) = delete;
+  Pythia8MTSource& operator=(Pythia8MTSource const&) = delete;
+  Pythia8MTSource(Pythia8MTSource&&) = delete;
+  Pythia8MTSource& operator=(Pythia8MTSource&&) = delete;
+
   ~Pythia8MTSource() {
+    stopping_.store(true, std::memory_order_relaxed);
     {
       std::scoped_lock const lock{mutex_};
       done_ = true;
@@ -200,14 +222,19 @@ class Pythia8MTSource {
   std::condition_variable cv_pop_;
   std::queue<std::vector<SHiP::MCParticle>> queue_;
   bool done_ = false;
+  // Hint checked in the PythiaParallel callback to skip extract_particles()
+  // during drain on teardown. PythiaParallel has no cancel API, so num_events
+  // still runs to completion before the worker thread exits.
+  std::atomic<bool> stopping_{false};
   // Set by the worker thread if init or generation throws; rethrown by pop() so
   // a real failure is not masked as generation exhaustion. Guarded by mutex_.
   std::exception_ptr worker_exception_;
-  // std::jthread: joins on destruction, so a throw from ready_future_.get()
-  // in the constructor unwinds cleanly instead of terminating the process.
-  std::jthread pythia_thread_;
   std::promise<void> ready_promise_;
   std::future<void> ready_future_{ready_promise_.get_future()};
+  // Must be the last member: std::jthread joins on destruction, so a throw
+  // from ready_future_.get() in the constructor joins the worker thread before
+  // ready_promise_ and the sync primitives are destroyed.
+  std::jthread pythia_thread_;
 };
 
 }  // namespace
@@ -215,12 +242,8 @@ class Pythia8MTSource {
 PHLEX_REGISTER_PROVIDERS(s, config) {
   using namespace phlex;
 
-  auto const xml_dir = config.get<std::string>("xml_dir", [] {
-    if (auto const* env = std::getenv("PYTHIA8DATA")) {
-      return std::string{env};
-    }
-    return std::string{"../share/Pythia8/xmldoc"};
-  }());
+  auto const xml_dir =
+      config.get<std::string>("xml_dir", SHiP::aegir::default_pythia_xml_dir());
   auto const beam_energy = SHiP::aegir::get_quantity(config, "beam_energy",
                                                      400.0 * SHiP::units::GeV);
   auto const process =
@@ -240,9 +263,21 @@ PHLEX_REGISTER_PROVIDERS(s, config) {
     auto const num_threads = config.get<int>("num_threads", 4);
     auto const num_events = config.get<long>("num_events", 100);
     auto const queue_size = config.get<int>("queue_size", 32);
+    if (num_threads < 1) {
+      throw std::invalid_argument(
+          "pythia8_source: num_threads must be >= 1 (0/auto is not supported "
+          "because of seed headroom), got " +
+          std::to_string(num_threads));
+    }
+    if (num_events < 0) {
+      throw std::invalid_argument(
+          "pythia8_source: num_events must be >= 0, got " +
+          std::to_string(num_events));
+    }
     if (queue_size < 1) {
-      throw std::runtime_error("queue_size must be >= 1, got " +
-                               std::to_string(queue_size));
+      throw std::invalid_argument(
+          "pythia8_source: queue_size must be >= 1, got " +
+          std::to_string(queue_size));
     }
 
     auto const source = std::make_shared<Pythia8MTSource>(

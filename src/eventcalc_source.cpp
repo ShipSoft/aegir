@@ -26,9 +26,9 @@
 #include <SHiP/Units.hpp>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "eventcalc_reader.hpp"
@@ -45,19 +45,18 @@ bool is_neutrino(std::int32_t pdg) {
   return a == 12 || a == 14 || a == 16;
 }
 
-class EventCalcSource : public phlex::source {
+class EventCalcSource {
  public:
-  EventCalcSource(std::string stage, std::string const& file,
-                  long long first_entry, bool skip_neutrinos,
-                  SHiP::Length offset_x, SHiP::Length offset_y,
-                  SHiP::Length offset_z)
-      : stage_{std::move(stage)},
-        reader_{file},
+  EventCalcSource(std::string const& file, long long first_entry,
+                  bool skip_neutrinos, SHiP::Length offset_x,
+                  SHiP::Length offset_y, SHiP::Length offset_z)
+      : reader_{file},
         first_entry_{first_entry},
         skip_neutrinos_{skip_neutrinos},
         offset_{offset_x, offset_y, offset_z} {}
 
-  std::vector<SHiP::MCParticle> generate(phlex::data_cell_index const& id) {
+  std::vector<SHiP::MCParticle> generate(
+      phlex::data_cell_index const& id) const {
     auto const& event = reader_.at(entry_for(id));
 
     // The LLP is produced at the target, which is the EventCalc origin, so
@@ -100,24 +99,11 @@ class EventCalcSource : public phlex::source {
   // than on each particle. original_event_id records which row of the input
   // this event came from, so a simulated event can be traced back to the
   // EventCalc record even after splitting a file across jobs.
-  SHiP::EventHeader header(phlex::data_cell_index const& id) {
+  SHiP::EventHeader header(phlex::data_cell_index const& id) const {
     auto const entry = entry_for(id);
     return SHiP::EventHeader{reader_.at(entry).decay_probability,
                              static_cast<std::int64_t>(entry)};
   }
-
-  phlex::provider_bundles create_providers(
-      phlex::product_selector const& selector) override {
-    // The reader is immutable after construction, so unlike the GENIE source
-    // (whose TTree forces serial access) events can be served concurrently.
-    return SHiP::aegir::mc_particle_provider_bundles(
-        selector, stage_,
-        [this](phlex::data_cell_index const& id) { return generate(id); },
-        phlex::concurrency::unlimited,
-        [this](phlex::data_cell_index const& id) { return header(id); });
-  }
-
-  phlex::index_generator indices() override { co_return; }
 
  private:
   std::size_t entry_for(phlex::data_cell_index const& id) const {
@@ -132,7 +118,6 @@ class EventCalcSource : public phlex::source {
     return static_cast<std::size_t>(entry);
   }
 
-  std::string stage_;
   SHiP::aegir::eventcalc::Reader reader_;
   long long first_entry_;
   bool skip_neutrinos_;
@@ -141,7 +126,7 @@ class EventCalcSource : public phlex::source {
 
 }  // namespace
 
-PHLEX_REGISTER_SOURCE(s, config) {
+PHLEX_REGISTER_PROVIDERS(s, config) {
   auto file = config.get<std::string>("file");
   auto first_entry = config.get<long>("first_entry", 0L);
   if (first_entry < 0)
@@ -154,9 +139,19 @@ PHLEX_REGISTER_SOURCE(s, config) {
   auto offset_x = SHiP::aegir::get_quantity(config, "offset_x", 0.0 * su::mm);
   auto offset_y = SHiP::aegir::get_quantity(config, "offset_y", 0.0 * su::mm);
   auto offset_z = SHiP::aegir::get_quantity(config, "offset_z", 0.0 * su::mm);
-  auto stage = SHiP::aegir::source_stage(config, "eventcalc");
 
-  s.add_source<EventCalcSource>("eventcalc", std::move(stage), file,
-                                static_cast<long long>(first_entry),
-                                skip_neutrinos, offset_x, offset_y, offset_z);
+  auto const source = std::make_shared<EventCalcSource const>(
+      file, static_cast<long long>(first_entry), skip_neutrinos, offset_x,
+      offset_y, offset_z);
+  // The reader is immutable after construction, so unlike the GENIE source
+  // (whose TTree forces serial access) events can be served concurrently.
+  SHiP::aegir::provide_mc_particles(
+      s,
+      [source](phlex::data_cell_index const& id) {
+        return source->generate(id);
+      },
+      phlex::concurrency::unlimited,
+      [source](phlex::data_cell_index const& id) {
+        return source->header(id);
+      });
 }

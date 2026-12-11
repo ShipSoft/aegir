@@ -5,10 +5,11 @@
 
 # EventCalc source check: the unit test covers the .dat parser only — it links
 # no Phlex, ROOT or Geant4 — so nothing exercises EventCalcSource itself. This
-# drives the plugin through Phlex on the test fixture and asserts the three
+# drives the plugin through Phlex on the test fixture and asserts the
 # behaviours that live in the source rather than in the reader: the whole file
 # can be read, running past the end throws the exhaustion error instead of
-# emitting empty events, and first_entry offsets into the file.
+# emitting empty events, first_entry offsets into the file, and the products
+# carry the job's stage, `phlex --stage` included.
 #
 # The config is written here rather than reusing workflows/eventcalc_only.jsonnet
 # because first_entry is not an ext-str of that workflow, and because a noop
@@ -23,10 +24,17 @@ fixture="$here/tests/data/eventcalc_sample.dat"
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 
-# Run the plugin over `events` rows starting at `first_entry`. Echoes phlex's
-# combined output and returns its exit status.
+# Run the plugin over `events` rows starting at `first_entry`; further
+# arguments go to phlex. With `probe` set, the stage_probe plugin
+# (tests/stage_probe.cpp) requires the products from that stage. Echoes
+# phlex's combined output and returns its exit status.
 run_eventcalc() {
   local events=$1 first_entry=$2
+  shift 2
+  local probe_module=''
+  if [[ -n "${probe:-}" ]]; then
+    probe_module="probe: { cpp: 'stage_probe', stage: '${probe}' },"
+  fi
   cat >"$workdir/config.jsonnet" <<EOF
 {
   stage: 'simulation',
@@ -37,7 +45,6 @@ run_eventcalc() {
   sources: {
     eventcalc: {
       cpp: 'eventcalc_source',
-      stage: 'simulation',
       file: '${fixture}',
       first_entry: ${first_entry},
     },
@@ -47,10 +54,11 @@ run_eventcalc() {
       cpp: 'sim_output_module',
       mode: 'noop',
     },
+    ${probe_module}
   },
 }
 EOF
-  phlex -c <(jsonnet "$workdir/config.jsonnet") 2>&1
+  phlex -c <(jsonnet "$workdir/config.jsonnet") "$@" 2>&1
 }
 
 # ---------------------------------------------------------------------------
@@ -88,18 +96,30 @@ if ! grep -q "input exhausted" <<<"$out"; then
 fi
 
 # ---------------------------------------------------------------------------
-# 4. first_entry offsets into the file: the last row alone is readable, and
-#    starting one past it is not.
+# 4. first_entry offsets into the file: two decays from row 5 run out at row
+#    6, and the error names it. Had first_entry been ignored, both rows would
+#    read fine; any other failure lacks the message.
 # ---------------------------------------------------------------------------
-if ! out=$(run_eventcalc 1 5); then
-  echo "FAIL: first_entry=5 should read the last decay"
-  echo "$out"
-  exit 1
-fi
-if out=$(run_eventcalc 1 6); then
-  echo "FAIL: first_entry=6 is past the end and should have failed"
+if out=$(run_eventcalc 2 5) || ! grep -q "requested event 6" <<<"$out"; then
+  echo "FAIL: two decays from first_entry=5 should run out at row 6"
   echo "$out"
   exit 1
 fi
 
-echo "eventcalc source check passed: full read, exhaustion error, first_entry offset"
+# ---------------------------------------------------------------------------
+# 5. The products carry the job's stage, so `phlex --stage` relabels them like
+#    those of every other generator. A probe expecting the old stage must
+#    fail, or the first run proves nothing.
+# ---------------------------------------------------------------------------
+if ! out=$(probe=foo run_eventcalc 1 0 --stage foo); then
+  echo "FAIL: with --stage foo, the products were not found in stage 'foo'"
+  echo "$out"
+  exit 1
+fi
+if out=$(probe=simulation run_eventcalc 1 0 --stage foo); then
+  echo "FAIL: with --stage foo, the products were still found in 'simulation'"
+  echo "$out"
+  exit 1
+fi
+
+echo "eventcalc source check passed: full read, exhaustion error, first_entry offset, stage"

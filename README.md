@@ -27,11 +27,11 @@ Phlex-based simulation framework for the SHiP experiment.
 | `particle_gun_source` | Source | Configurable single-particle gun with Random123 RNG |
 | `pythia8_source` | Source | Pythia8 fixed-target p-p (serial or PythiaParallel) |
 | `fixed_target_source` | Source | Dual-target Pythia8 (p-p/p-n) with interaction point sampling |
+| `eventcalc_source` | Source | EventCalc-SHiP LLP decay records (see `docs/eventcalc.md`) |
 | `geometry_builtin_provider` | Provider | W target + Si scoring planes (test geometry) |
 | `geometry_gdml_provider` | Provider | GDML file loader |
 | `geometry_geomodel_provider` | Provider | GeoModel .db via SHiPGeometryService (optional) |
 | `geant4_module` | Transform | Geant4 simulation (direct worker, configurable concurrency) |
-| `eventcalc_source` | Source | EventCalc-SHiP LLP decay records (see `docs/eventcalc.md`) |
 | `sim_output_module` | Observer | RNTuple parallel writer + validation histograms |
 
 ## Dependencies

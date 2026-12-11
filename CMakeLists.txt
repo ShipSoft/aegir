@@ -178,7 +178,7 @@ aegir_add_plugin(
 
 aegir_add_plugin(
     eventcalc_source
-    LIBS SHiP::SHiPDataModel SHiP::SHiPUnits
+    LIBS SHiP::DataModel SHiP::Units
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
@@ -305,20 +305,22 @@ add_test(
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/eventcalc_source_check.sh
 )
 
-# EventCalc parser: a fixture covering padded rows, process names containing
-# the decay arrow, CRLF endings and both block-header forms. The parser links
-# only the header-only unit vocabulary: no Phlex, ROOT or Geant4.
+# EventCalc parser: a fixture covering padded rows, lines that are not decays
+# and a truncated last row, read as it is and from a CRLF copy the test
+# writes. The parser links only the header-only unit vocabulary: no Phlex,
+# ROOT or Geant4.
 add_executable(test_eventcalc_reader tests/test_eventcalc_reader.cpp)
 target_include_directories(
     test_eventcalc_reader
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
-target_link_libraries(test_eventcalc_reader PRIVATE SHiP::SHiPUnits)
+target_link_libraries(test_eventcalc_reader PRIVATE SHiP::Units)
 add_test(
     NAME eventcalc_reader
     COMMAND
         test_eventcalc_reader
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/eventcalc_sample.dat
+        ${CMAKE_CURRENT_BINARY_DIR}/eventcalc_sample_crlf.dat
 )
 
 # Field deflection: a generated 0.5 T map goes through field_map_provider and

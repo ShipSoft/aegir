@@ -10,10 +10,11 @@
 //
 // Per docs/units.md a raw double acquires its unit on the line it enters —
 // here that is the parse line, so the structs below carry the canonical
-// quantity types. EventCalc's "GeV" momentum and mass columns are natural
-// units, i.e. GeV/c and GeV/c²; the decay vertex is written in metres with
-// the origin at the centre of the SHiP target and is stored as SHiP::Length
-// (mm, a ×1000 rescale).
+// quantity types. EventCalc's "GeV" momentum columns are natural units,
+// i.e. GeV/c; the decay vertex is written in metres with the origin at the
+// centre of the SHiP target and is stored as SHiP::Length (mm, a ×1000
+// rescale). The mass columns are not read: an MCParticle has no mass, and
+// Geant4 takes it from the particle definition.
 
 #pragma once
 
@@ -24,10 +25,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
-#include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -37,22 +36,6 @@ namespace SHiP::aegir::eventcalc {
 
 namespace su = SHiP::units;
 
-// Normalisation numbers from the first line of the file. The expected number
-// of decay events in the volume is
-//   total_llps_produced * polar_acceptance * azimuthal_acceptance
-//     * visible_branching_ratio * mean(decay_probability)
-// and is also reported directly as total_events.
-struct FileSummary {
-  double sampled_events = 0;
-  double coupling_squared = 0;
-  double total_llps_produced = 0;  // over 15 years of SHiP running
-  double polar_acceptance = 0;
-  double azimuthal_acceptance = 0;
-  double mean_decay_probability = 0;
-  double visible_branching_ratio = 0;
-  double total_events = 0;
-};
-
 // One particle of the record: the LLP or one of its decay products.
 // (Explicit zero() initialisers: a default-constructed mp-units quantity
 // leaves its double representation uninitialised.)
@@ -60,7 +43,6 @@ struct Particle {
   SHiP::Vec3<SHiP::Momentum> momentum = {
       SHiP::Momentum::zero(), SHiP::Momentum::zero(), SHiP::Momentum::zero()};
   SHiP::Energy energy = SHiP::Energy::zero();  // total energy
-  SHiP::Mass mass = SHiP::Mass::zero();
   std::int32_t pdg = 0;
 };
 
@@ -71,7 +53,6 @@ struct DecayEvent {
   SHiP::Vec3<SHiP::Length> vertex = {SHiP::Length::zero(), SHiP::Length::zero(),
                                      SHiP::Length::zero()};
   double decay_probability = 0;     // P_decay,LLP — per-event weight
-  std::uint32_t process_id = 0;     // index into Reader::processes()
   std::vector<Particle> daughters;  // padding groups stripped
 };
 
@@ -114,55 +95,6 @@ inline bool is_padding(double pdg_column) {
   return std::abs(pdg_column - kPaddingSentinel) < kSentinelTolerance;
 }
 
-// Read the first number following `label`. strtod rather than operator>>:
-// the summary line writes values as sentence fragments ("Squared coupling:
-// 1e-10. Total number ...") and the trailing full stop is not reliably
-// rejected by every standard-library num_get.
-inline std::optional<double> value_after(std::string const& line,
-                                         std::string_view label) {
-  auto const pos = line.find(label);
-  if (pos == std::string::npos) return std::nullopt;
-  char const* first = line.c_str() + pos + label.size();
-  char* last = nullptr;
-  double const value = std::strtod(first, &last);
-  if (last == first) return std::nullopt;
-  return value;
-}
-
-inline FileSummary parse_summary(std::string const& line) {
-  FileSummary s;
-  auto assign = [&line](double* target, std::string_view label) {
-    if (auto const v = value_after(line, label)) *target = *v;
-  };
-  assign(&s.sampled_events, "Sampled");
-  assign(&s.coupling_squared, "Squared coupling:");
-  assign(&s.total_llps_produced, "Total number of produced LLPs:");
-  assign(&s.polar_acceptance, "Polar acceptance:");
-  assign(&s.azimuthal_acceptance, "Azimuthal acceptance:");
-  assign(&s.mean_decay_probability, "Averaged decay probability:");
-  assign(&s.visible_branching_ratio, "Visible Br Ratio:");
-  assign(&s.total_events, "Total number of events:");
-  return s;
-}
-
-// Extract NAME from a `#<process=NAME; sample_points=N>` block header.
-// NAME contains the decay arrow ("N2 -> mu- mu+"), so the terminator is the
-// semicolon; only when there is none does the closing bracket end the name.
-inline std::string parse_process_name(std::string const& line) {
-  constexpr std::string_view key = "process=";
-  auto const pos = line.find(key);
-  if (pos == std::string::npos) return "unknown";
-  auto const start = pos + key.size();
-  auto stop = line.find(';', start);
-  if (stop == std::string::npos) stop = line.rfind('>');
-  if (stop == std::string::npos || stop < start) stop = line.size();
-  auto const name = line.substr(start, stop - start);
-  auto const begin = name.find_first_not_of(" \t");
-  if (begin == std::string::npos) return "unknown";
-  auto const end = name.find_last_not_of(" \t\r");
-  return name.substr(begin, end - begin + 1);
-}
-
 inline void parse_row(std::string const& line, std::vector<double>* out) {
   out->clear();
   char const* cursor = line.c_str();
@@ -189,30 +121,16 @@ class Reader {
     if (!in.is_open())
       throw std::runtime_error("eventcalc_source: cannot open '" + file + "'");
 
-    // Slot 0 catches rows appearing before any block header.
-    processes_.emplace_back("unknown");
-    std::uint32_t current_process = 0;
-    bool summary_seen = false;
-
     std::string line;
     std::vector<double> values;
     values.reserve(64);
 
+    // The summary line and the `#<process=...>` block headers are not decay
+    // rows; neither are blank lines. Keep these rules in step with
+    // scripts/count_eventcalc_events.py. A CRLF line ending needs no care:
+    // strtod skips the '\r' like any other whitespace.
     while (std::getline(in, line)) {
-      if (!line.empty() && line.back() == '\r') line.pop_back();
-      if (line.empty()) continue;
-
-      if (!summary_seen && line.find("Sampled") != std::string::npos) {
-        summary_ = detail::parse_summary(line);
-        summary_seen = true;
-        continue;
-      }
-
-      if (line.front() == '#') {
-        processes_.push_back(detail::parse_process_name(line));
-        current_process = static_cast<std::uint32_t>(processes_.size() - 1);
-        continue;
-      }
+      if (line.starts_with('#') || line.starts_with("Sampled")) continue;
 
       detail::parse_row(line, &values);
       if (values.size() < detail::kMotherColumns + detail::kDaughterColumns)
@@ -223,11 +141,9 @@ class Reader {
                             values[1] * su::GeV_per_c,
                             values[2] * su::GeV_per_c};
       event.llp.energy = values[3] * su::GeV;
-      event.llp.mass = values[4] * su::GeV_per_c2;
       event.llp.pdg = to_pdg(values[5]);
       event.decay_probability = values[6];
       event.vertex = {values[7] * su::m, values[8] * su::m, values[9] * su::m};
-      event.process_id = current_process;
 
       // Decay products come in groups of six; trailing groups are padding,
       // marked by a PDG code of -999. Test the whole group, never the
@@ -242,12 +158,10 @@ class Reader {
                              values[i + 1] * su::GeV_per_c,
                              values[i + 2] * su::GeV_per_c};
         daughter.energy = values[i + 3] * su::GeV;
-        daughter.mass = values[i + 4] * su::GeV_per_c2;
         daughter.pdg = to_pdg(values[i + 5]);
         event.daughters.push_back(daughter);
       }
 
-      sum_of_weights_ += event.decay_probability;
       events_.push_back(std::move(event));
     }
 
@@ -258,21 +172,9 @@ class Reader {
   }
 
   [[nodiscard]] std::string const& file_name() const { return file_name_; }
-  [[nodiscard]] FileSummary const& summary() const { return summary_; }
-  [[nodiscard]] std::vector<std::string> const& processes() const {
-    return processes_;
-  }
   [[nodiscard]] std::size_t size() const { return events_.size(); }
   [[nodiscard]] DecayEvent const& at(std::size_t i) const {
     return events_.at(i);
-  }
-  [[nodiscard]] std::string const& process_name(DecayEvent const& e) const {
-    return processes_.at(e.process_id);
-  }
-  // Sum of the per-event decay probabilities — the denominator needed to turn
-  // the stored sample into an absolute event count.
-  [[nodiscard]] double summed_decay_probability() const {
-    return sum_of_weights_;
   }
 
  private:
@@ -281,10 +183,7 @@ class Reader {
   }
 
   std::string file_name_;
-  FileSummary summary_;
-  std::vector<std::string> processes_;
   std::vector<DecayEvent> events_;
-  double sum_of_weights_ = 0;
 };
 
 }  // namespace SHiP::aegir::eventcalc

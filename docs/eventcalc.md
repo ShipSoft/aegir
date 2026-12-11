@@ -116,10 +116,11 @@ stacked into one file, so short rows are padded with groups of
 
 Energies are in GeV; the momentum and mass columns are also labelled "GeV" by
 EventCalc, which is natural units for GeV/c and GeV/c². The decay vertex is in
-**metres**, with the origin at the centre of the SHiP target. All of them
-acquire their unit on the parse line in `eventcalc_reader.hpp`, into the
-canonical quantity types (`ship::Momentum`, `ship::Energy`, `ship::Mass`,
-`ship::Length`), per [units.md](units.md). If the configured geometry provider
+**metres**, with the origin at the centre of the SHiP target. Momenta,
+energies and the vertex acquire their unit on the parse line in
+`eventcalc_reader.hpp`, into the canonical quantity types (`SHiP::Momentum`,
+`SHiP::Energy`, `SHiP::Length`), per [units.md](units.md). The mass columns
+are not read: an `MCParticle` carries no mass. If the configured geometry provider
 puts its origin elsewhere, correct for it with the `offset_*` keys.
 
 ### Geometry origin

@@ -146,7 +146,7 @@ unloading, causing crashes. This is a known Geant4 limitation.
 | `positron_to_mumu` | bool | `true` | Enable muon-pair production in positron annihilation (e⁺e⁻ → μ⁺μ⁻), as FairShip does |
 | `concurrency` | int | `1` | Number of concurrent worker threads |
 | `verbosity` | int | `0` | Geant4 run verbosity level |
-| `sd_mode` | string | `scoring` | Sensitive detector mode: `scoring` or `crossing` |
+| `sd_mode` | string | `scoring` | Sensitive detector mode: `scoring`, `merged` or `crossing`, see [Sensitive detector modes](#sensitive-detector-modes). Any other value stops the job |
 | `ke_threshold` | double | `0.0` | Kinetic energy threshold for crossing SD (GeV) |
 | `energy_cut` | bool | `false` | Kill tracks below `energy_cut_threshold`. Secondaries created below it are dropped before they are tracked, as FairShip's `PreTrack` does, so they take no step and are not recorded. Tracks that fall below it on the way are stopped at the end of that step. Primaries are always tracked for at least one step and recorded |
 | `energy_cut_threshold` | double | `ke_threshold` | KE below which tracks are killed (GeV) |
@@ -186,6 +186,36 @@ Example workflow configuration:
   },
 }
 ```
+
+### Sensitive detector modes
+
+Every sensitive volume (see [Sensitive volumes](#sensitive-volumes)) gets
+the sensitive detector chosen by `sd_mode`. The modes record the same
+volumes; they differ in when a `SimHit` is written:
+
+| `sd_mode` | one hit per | `energy_deposit` | `path_length` |
+|:---|:---|:---|:---|
+| `scoring` (default) | Geant4 step that deposits energy | of that step | of that step |
+| `merged` | track and placement it deposits energy in | summed over the track's steps there | summed over the track's steps there |
+| `crossing` | track entering a volume | always `0` | track length at the end of its first step there |
+
+`scoring` is the raw Geant4 view: a muon crossing one straw gives as many
+hits as Geant4 took steps there, each with its slice of the deposit. Use it
+when the steps themselves matter.
+
+`merged` gives one hit for each placement a track deposits energy in, which
+is closer to what a readout sees. Its position, momentum and time are those
+of the track's first step in the placement, where it entered or was
+created; its deposit and path length are summed over all its steps there,
+including those that deposit nothing. A track that leaves a placement and
+comes back adds to the same hit. A placement is one copy of the volume in
+the geometry tree, told apart by the copy numbers at every level, not by
+`geometry_node_id`: two placements that share an id still give two hits.
+The hits of an event are written in the order of their first step.
+
+`crossing` answers "did this particle get here", like FairShip's
+`exitHadronAbsorber`. It records a hit when a track first enters a volume,
+whether or not it deposits energy, and drops tracks below `ke_threshold`.
 
 ### Sensitive volumes
 
@@ -316,10 +346,9 @@ detector's materials apply everywhere. Planes must not overlap one another
 A plane records one `SimHit` for every track that enters it through its
 surface, whatever the particle — neutrinos and other neutrals included — and
 whether or not it deposits energy. It does this through its own sensitive
-detector, so it works the same with `sd_mode: 'scoring'` and
-`sd_mode: 'crossing'`, alongside the geometry's own sensitive volumes, and
-the `sensitive_volumes` and field `volume_pattern` patterns never match the
-planes. A track entering a plane twice (a cylinder crossed in and out, a
+detector, so it works the same with every `sd_mode`, alongside the
+geometry's own sensitive volumes, and the `sensitive_volumes` and field
+`volume_pattern` patterns never match the planes. A track entering a plane twice (a cylinder crossed in and out, a
 particle scattered back) is recorded each time; set `kill` to stop a track at
 the first plane it reaches.
 
@@ -330,6 +359,8 @@ the detector geometry also end at every plane face. Hence:
 - `sd_mode: 'scoring'` writes one hit per step, so a plane cutting through a
   sensitive volume splits some of its hits in two; the total energy
   deposit is unchanged.
+- `sd_mode: 'merged'` is unaffected, since it sums all the steps of a track
+  in a placement.
 - `sd_mode: 'crossing'` is unaffected, since its first-step-in-volume flag
   only follows the detector's own boundaries.
 - Runs with and without planes are not identical event by event, even with

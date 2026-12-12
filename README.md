@@ -27,6 +27,7 @@ Phlex-based simulation framework for the SHiP experiment.
 | `particle_gun_source` | Source | Configurable single-particle gun with Random123 RNG |
 | `pythia8_source` | Source | Pythia8 fixed-target p-p (serial or PythiaParallel) |
 | `fixed_target_source` | Source | Dual-target Pythia8 (p-p/p-n) with interaction point sampling |
+| `eventcalc_source` | Source | EventCalc-SHiP LLP decay records (see `docs/eventcalc.md`) |
 | `geometry_builtin_provider` | Provider | W target + Si scoring planes (test geometry) |
 | `geometry_gdml_provider` | Provider | GDML file loader |
 | `geometry_geomodel_provider` | Provider | GeoModel .db via SHiPGeometryService (optional) |
@@ -73,6 +74,8 @@ separately. Available tasks (see [`pixi.toml`](pixi.toml)):
   tests registered in [`CMakeLists.txt`](CMakeLists.txt), each a script in
   [`scripts/`](scripts/). CI runs this task.
 - `smoke` — quick end-to-end check used by CI ([`scripts/smoke.sh`](scripts/smoke.sh)).
+- `count_eventcalc_events` — decay count of an EventCalc `.dat` record, for the
+  driver's event total (see [`docs/eventcalc.md`](docs/eventcalc.md)).
 - `clean` — `rm -rf build`.
 
 ### `pixi run` vs `pixi shell`

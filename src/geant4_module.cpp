@@ -490,14 +490,24 @@ class Geant4Sim {
             "not tracked",
             event->GetEventID(), history);
       }
-      if (auto const skipped = unknown_pdg + no_momentum + not_final_state;
-          skipped > 0) {
+      // Entries that are not final state are expected wherever a generator
+      // writes more than what Geant4 should track (record: 'full', or the
+      // decayed LLP eventcalc_source puts ahead of its daughters), so, like
+      // the history above, they are no reason to warn.
+      if (not_final_state > 0) {
+        spdlog::debug(
+            "geant4_module: event {}: {} entries not final state (HepMC "
+            "status != 1) not tracked",
+            event->GetEventID(), not_final_state);
+      }
+      if (auto const skipped = unknown_pdg + no_momentum; skipped > 0) {
         spdlog::warn(
             "geant4_module: event {}: skipped {} of {} primaries ({} unknown "
-            "PDG, {} non-positive momentum, {} not final state (HepMC status "
-            "!= 1)) — output mc_particles still contains them",
-            event->GetEventID(), skipped, particles->size(), unknown_pdg,
-            no_momentum, not_final_state);
+            "PDG, {} non-positive momentum) — output mc_particles still "
+            "contains them",
+            event->GetEventID(), skipped,
+            particles->size() - history - not_final_state, unknown_pdg,
+            no_momentum);
       }
     }
 

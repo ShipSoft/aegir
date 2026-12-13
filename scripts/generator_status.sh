@@ -9,8 +9,10 @@
 #
 # A Pythia8 run with `record: 'full'` supplies a genuine mixed-status file;
 # replaying it through file_source + Geant4 checks that
-#   - exactly the status-1 entries become primaries, the rest being counted in
-#     the aggregated skip line,
+#   - exactly the status-1 entries become primaries, less those the
+#     aggregated warning reports for an unknown PDG code or a non-positive
+#     momentum (the entries that are not final state are only counted at
+#     debug level, which phlex does not print),
 #   - `track_all_primaries` restores the old behaviour, which tracks the
 #     decayed and beam entries too.
 # The fixture itself is checked against the data model's mother invariants, so
@@ -198,22 +200,18 @@ phlex -c <(jsonnet -J "$workflows" \
   --ext-str histo="$workdir/valid_filtered.root" \
   "$workdir/replay.jsonnet") 2>&1 | tee "$workdir/filtered.log"
 
-# Exactly the status-1 entries became primaries. The two other skip reasons are
-# read back out of the aggregated warning rather than assumed to be zero.
+# Exactly the status-1 entries became primaries. The two skip reasons that
+# warn are read back out of the aggregated warning rather than assumed to be
+# zero.
 python3 "$workdir/counts.py" "$workdir/sim_filtered.root" >"$workdir/filtered.txt"
-while read -r event total final _ _ _ primaries _; do
+while read -r event _ final _ _ _ primaries _; do
   # Skips for this event, matched by its event id.
   line=$(grep -F "event $event: skipped" "$workdir/filtered.log" || true)
   lost=0
   if [ -n "$line" ]; then
     unknown=$(echo "$line" | sed -n 's/.*(\([0-9]*\) unknown PDG.*/\1/p')
     nomom=$(echo "$line" | sed -n 's/.*, \([0-9]*\) non-positive momentum.*/\1/p')
-    notfinal=$(echo "$line" | sed -n 's/.*, \([0-9]*\) not final state.*/\1/p')
     lost=$((unknown + nomom))
-    [ "$notfinal" = "$((total - final))" ] || {
-      echo "filtered: log says $notfinal not final state, expected $((total - final))"
-      exit 1
-    }
   fi
   [ "$primaries" = "$((final - lost))" ] || {
     echo "filtered: tracked $primaries primaries, expected $((final - lost))"
@@ -223,7 +221,7 @@ done <"$workdir/filtered.txt"
 
 # 4. Replay the same file with the filter off. More primaries are tracked —
 # the decayed and beam entries now become primaries alongside the daughters
-# they already produced — and nothing is skipped for being non-final-state.
+# they already produced.
 phlex -c <(jsonnet -J "$workflows" \
   --ext-str events="$n" \
   --ext-str infile="$workdir/full.root" \
@@ -231,16 +229,6 @@ phlex -c <(jsonnet -J "$workflows" \
   --ext-str simout="$workdir/sim_all.root" \
   --ext-str histo="$workdir/valid_all.root" \
   "$workdir/replay.jsonnet") 2>&1 | tee "$workdir/all.log"
-
-# Every skip line, if any, must report zero status-based skips. grep against a
-# file rather than a pipe: under `set -o pipefail` an early-exiting grep in a
-# pipeline kills the producer with SIGPIPE and fails the script.
-if grep -F "not final state" "$workdir/all.log" >"$workdir/all_skips.txt"; then
-  if grep -qv ", 0 not final state" "$workdir/all_skips.txt"; then
-    echo "track_all_primaries: entries were still skipped for their status"
-    exit 1
-  fi
-fi
 
 # Bracketed rather than exact: Geant4 itself declines to track the short-lived
 # entries (partons, strings, diquarks), so the count lands between "status 1

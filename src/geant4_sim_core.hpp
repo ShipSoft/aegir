@@ -133,6 +133,7 @@ class ScoringSD : public G4VSensitiveDetector {
   ScoringSD(G4String const& name, SensitiveVolumeIds const* sensitive)
       : G4VSensitiveDetector(name), sensitive_{sensitive} {}
 
+ protected:
   G4bool ProcessHits(G4Step* step, G4TouchableHistory*) override {
     double const edep = step->GetTotalEnergyDeposit();
     if (edep <= 0) {
@@ -265,6 +266,7 @@ class CrossingSD : public G4VSensitiveDetector {
         sensitive_{sensitive},
         ke_threshold_{SHiP::aegir::clhep::g4(ke_threshold)} {}
 
+ protected:
   G4bool ProcessHits(G4Step* step, G4TouchableHistory*) override {
     if (!step->IsFirstStepInVolume()) {
       return false;

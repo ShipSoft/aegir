@@ -231,19 +231,20 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     // contains the configured pattern. Outside these volumes Geant4 never
     // invokes the field, so drift regions stay cost-free. An unmatched
     // pattern is treated as a hard configuration error (wrong field setup is
-    // a silent physics bug otherwise).
+    // a silent physics bug otherwise). The field manager is created at the
+    // first match, so that none is created for an unmatched pattern.
     for (auto const& fr : field_source_->regions()) {
-      auto* adapter = new SHiP::G4MagFieldAdapter(fr.field);
-      auto* fmgr = new G4FieldManager(adapter);
-      bool matched = false;
+      G4FieldManager* fmgr = nullptr;
       for (auto* lv : volumes) {
         if (G4StrUtil::contains(lv->GetName(),
                                 std::string_view{fr.volume_pattern})) {
+          if (fmgr == nullptr) {
+            fmgr = new G4FieldManager(new SHiP::G4MagFieldAdapter(fr.field));
+          }
           lv->SetFieldManager(fmgr, /*forceToAllDaughters=*/true);
-          matched = true;
         }
       }
-      if (!matched) {
+      if (fmgr == nullptr) {
         throw std::runtime_error("Field region '" + fr.name +
                                  "': volume_pattern '" + fr.volume_pattern +
                                  "' matches no logical volumes");

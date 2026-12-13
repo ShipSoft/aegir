@@ -116,10 +116,13 @@ double-count the event.
 The predicate lives in `src/hepmc_status.hpp`, next to the code set. Geant4's
 own HepMC example uses the same `status == 1` test.
 
-Skipped primaries are counted and reported once per event in an aggregated
-warning; they remain in the output `mc_particles` product, so the record is
-not lost. Entries with status 201, the history aegir writes, are left out of
-the warning, since a replayed event always carries them.
+Entries that are not final state are expected wherever a record holds more
+than what Geant4 should track: a `record: 'full'` generator, the decayed LLP
+of `eventcalc_source`, the status-201 history of a replayed event. They are
+counted at debug level only. A final-state entry that Geant4 cannot track, for
+an unknown PDG code or a non-positive momentum, is a real loss, and those are
+reported once per event in an aggregated warning. Either way the entries
+remain in the output `mc_particles` product, so the record is not lost.
 
 This filter is a no-op for a generator running in the default
 `record: 'final_state'` mode, where every emitted entry is status 1. It

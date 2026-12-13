@@ -212,7 +212,8 @@ including those that deposit nothing. A track that leaves a placement and
 comes back adds to the same hit. A placement is one copy of the volume in
 the geometry tree, told apart by the copy numbers at every level, not by
 `geometry_node_id`: two placements that share an id still give two hits.
-The hits of an event are written in the order of their first step.
+Merged hits are written at the end of the event, after any scoring-plane
+hits, in the order of their first step.
 
 `crossing` answers "did this particle get here", like FairShip's
 `exitHadronAbsorber`. It records a hit when a track first enters a volume,
@@ -349,9 +350,9 @@ surface, whatever the particle — neutrinos and other neutrals included — and
 whether or not it deposits energy. It does this through its own sensitive
 detector, so it works the same with every `sd_mode`, alongside the
 geometry's own sensitive volumes, and the `sensitive_volumes` and field
-`volume_pattern` patterns never match the planes. A track entering a plane twice (a cylinder crossed in and out, a
-particle scattered back) is recorded each time; set `kill` to stop a track at
-the first plane it reaches.
+`volume_pattern` patterns never match the planes. A track entering a plane
+twice (a cylinder crossed in and out, a particle scattered back) is recorded
+each time; set `kill` to stop a track at the first plane it reaches.
 
 Planes do change how the detector geometry is stepped through. With a
 parallel world registered, Geant4 uses coupled transportation, and steps in

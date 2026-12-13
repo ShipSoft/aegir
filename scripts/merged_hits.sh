@@ -11,9 +11,16 @@
 # their path length (merged also counts the steps that deposit nothing), and
 # an entry no later than the first of them.
 #
-# Pions fired into the tungsten block of the builtin geometry shower there,
-# and the shower crosses the five silicon planes behind it, numbered 0-4, so
-# (track, plane) names a placement. An unknown sd_mode must stop the job.
+# Two geometries, each run in both modes:
+#   - builtin: pions fired into the tungsten block shower there, and the
+#     shower crosses the five silicon planes behind it, numbered 0-4;
+#   - shared_ids: a GDML file written below places one silicon volume in two
+#     holders, both times with copy number 0, so the two placements share
+#     geometry_node_id 0. Merging must still keep them apart, which a key on
+#     geometry_node_id would not.
+# A placement is told apart in the scoring hits by its node id and by where
+# along z the hit is: every placement here is at least 1 m from the next.
+# An unknown sd_mode must stop the job.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
 set -euo pipefail
 
@@ -24,14 +31,63 @@ trap 'rm -rf "$workdir"' EXIT
 
 n=5
 
+cat >"$workdir/shared_ids.gdml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<gdml>
+  <define/>
+  <materials/>
+  <solids>
+    <box name="WorldBox" x="4000" y="4000" z="8000" lunit="mm"/>
+    <box name="HolderBox" x="1200" y="1200" z="100" lunit="mm"/>
+    <box name="DetBox" x="1000" y="1000" z="5" lunit="mm"/>
+  </solids>
+  <structure>
+    <volume name="Det">
+      <materialref ref="G4_Si"/>
+      <solidref ref="DetBox"/>
+    </volume>
+    <volume name="Holder">
+      <materialref ref="G4_AIR"/>
+      <solidref ref="HolderBox"/>
+      <physvol name="Det_pv" copynumber="0">
+        <volumeref ref="Det"/>
+      </physvol>
+    </volume>
+    <volume name="World">
+      <materialref ref="G4_AIR"/>
+      <solidref ref="WorldBox"/>
+      <physvol name="Holder_1" copynumber="1">
+        <volumeref ref="Holder"/>
+        <position name="Holder_1_pos" z="1000" unit="mm"/>
+      </physvol>
+      <physvol name="Holder_2" copynumber="2">
+        <volumeref ref="Holder"/>
+        <position name="Holder_2_pos" z="2000" unit="mm"/>
+      </physvol>
+    </volume>
+  </structure>
+  <setup name="Default" version="1.0">
+    <world ref="World"/>
+  </setup>
+</gdml>
+EOF
+
 cat >"$workdir/merged_hits.jsonnet" <<'EOF'
 local lib = import 'lib.libsonnet';
+local geometries = {
+  builtin: lib.builtin_geometry,
+  shared_ids: {
+    cpp: 'geometry_gdml_provider',
+    gdml_file: std.extVar('gdml'),
+    sensitive_volumes: [{ pattern: 'Det', detector: 'test_fixture' }],
+  },
+};
 {
   stage: lib.stage,
   driver: lib.driver(std.parseInt(std.extVar('events'))),
   sources: {
     field: lib.null_field,
-    geometry: lib.builtin_geometry,
+    geometry: geometries[std.extVar('geometry')],
     gun: lib.pencil_gun { pdg: 211, p_min: 50.0, p_max: 50.0, seed: 12345 },
   },
   modules: {
@@ -41,18 +97,19 @@ local lib = import 'lib.libsonnet';
 }
 EOF
 
+# run <geometry> <sd_mode>: writes $workdir/<geometry>_<sd_mode>.root, and
+# the job's output to <geometry>_<sd_mode>.log as well as to the terminal.
 run() {
-  local mode=$1
+  local geometry=$1 mode=$2
   (cd "$workdir" && phlex -j 1 -c <(jsonnet -J "$workflows" \
     --ext-str events="$n" \
+    --ext-str geometry="$geometry" \
+    --ext-str gdml="$workdir/shared_ids.gdml" \
     --ext-str sd_mode="$mode" \
-    --ext-str simout="$workdir/$mode.root" \
-    --ext-str histo="$workdir/$mode.histo.root" \
-    "$workdir/merged_hits.jsonnet"))
+    --ext-str simout="$workdir/${geometry}_$mode.root" \
+    --ext-str histo="$workdir/${geometry}_$mode.histo.root" \
+    "$workdir/merged_hits.jsonnet")) 2>&1 | tee "$workdir/${geometry}_$mode.log"
 }
-
-run scoring
-run merged
 
 # os._exit avoids a spurious PyROOT teardown crash, and the readers and views
 # are kept alive until then.
@@ -65,7 +122,9 @@ from collections import namedtuple
 import ROOT
 
 TEST_FIXTURE = 99
-Hit = namedtuple("Hit", "track_id node pdg_code energy_deposit path_length time")
+Hit = namedtuple(
+    "Hit", "track_id node z pdg_code energy_deposit path_length time"
+)
 
 
 def hits(path):
@@ -81,6 +140,7 @@ def hits(path):
             Hit(
                 h.track_id,
                 h.geometry_node_id,
+                h.position[2],
                 h.pdg_code,
                 h.energy_deposit,
                 h.path_length,
@@ -93,17 +153,24 @@ def hits(path):
     }
 
 
+def placement(h):
+    # The node id, and the metre along z the hit is in: placements here are
+    # at least 1 m apart, so this tells apart two that share a node id.
+    return (h.track_id, h.node, round(h.z / 1000.0))
+
+
 def close(a, b):
     return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-15)
 
 
 alive = []
+geometry = sys.argv[3]
 scoring, merged = hits(sys.argv[1]), hits(sys.argv[2])
 failures = []
 if sorted(scoring) != sorted(merged):
     failures.append("the two runs wrote different events")
 
-n_scoring = n_merged = multi_step = zero_deposit_steps = 0
+n_scoring = n_merged = multi_step = zero_deposit_steps = shared = 0
 for event in sorted(scoring.keys() & merged.keys()):
     s_hits, m_hits = scoring[event], merged[event]
     n_scoring += len(s_hits)
@@ -111,20 +178,26 @@ for event in sorted(scoring.keys() & merged.keys()):
 
     groups = {}
     for h in s_hits:
-        groups.setdefault((h.track_id, h.node), []).append(h)
+        groups.setdefault(placement(h), []).append(h)
 
     seen = {}
     for h in m_hits:
-        key = (h.track_id, h.node)
+        key = placement(h)
         if key in seen:
             failures.append(f"event {event}: two merged hits for {key}")
         seen[key] = h
     if set(seen) != set(groups):
         failures.append(
-            f"event {event}: merged hits for {len(seen)} (track, plane) pairs, "
-            f"scoring hits for {len(groups)}"
+            f"event {event}: merged hits for {len(seen)} (track, placement) "
+            f"pairs, scoring hits for {len(groups)}"
         )
         continue
+
+    # Merged hits of one track in two placements that share a node id.
+    by_node = {}
+    for track, node, _ in seen:
+        by_node[(track, node)] = by_node.get((track, node), 0) + 1
+    shared += sum(1 for count in by_node.values() if count > 1)
 
     for key, group in groups.items():
         m = seen[key]
@@ -151,15 +224,19 @@ for event in sorted(scoring.keys() & merged.keys()):
         zero_deposit_steps += m.path_length > path * (1 + 1e-9)
 
 print(
-    f"{n_scoring} scoring hits, {n_merged} merged hits; {multi_step} merged "
-    f"hits from more than one step, {zero_deposit_steps} with steps that "
-    "deposit nothing"
+    f"{geometry}: {n_scoring} scoring hits, {n_merged} merged hits; "
+    f"{multi_step} merged hits from more than one step, {zero_deposit_steps} "
+    f"with steps that deposit nothing, {shared} tracks with hits in two "
+    "placements that share a node id"
 )
-# Without hits that span several steps the checks above prove nothing.
-if multi_step == 0:
-    failures.append("no merged hit spans more than one step")
-if zero_deposit_steps == 0:
-    failures.append("no merged hit has a step that deposits nothing")
+# Without what each geometry is there for, the checks above prove nothing.
+if geometry == "builtin":
+    if multi_step == 0:
+        failures.append("no merged hit spans more than one step")
+    if zero_deposit_steps == 0:
+        failures.append("no merged hit has a step that deposits nothing")
+elif shared == 0:
+    failures.append("no track has hits in both placements that share a node id")
 for f in failures[:20]:
     print("FAIL:", f)
 
@@ -167,9 +244,20 @@ sys.stdout.flush()
 os._exit(1 if failures else 0)
 EOF
 
-python3 "$workdir/compare.py" "$workdir/scoring.root" "$workdir/merged.root"
+for geometry in builtin shared_ids; do
+  run "$geometry" scoring
+  run "$geometry" merged
+  python3 "$workdir/compare.py" "$workdir/${geometry}_scoring.root" \
+    "$workdir/${geometry}_merged.root" "$geometry"
+done
 
-out=$(run bogus 2>&1) && rc=0 || rc=$?
+# The two placements must really share their id: the geometry check warns.
+if ! grep -q "placements share an id" "$workdir/shared_ids_merged.log"; then
+  echo "FAIL: the shared_ids geometry did not warn about a shared node id"
+  exit 1
+fi
+
+out=$(run builtin bogus 2>&1) && rc=0 || rc=$?
 if [ "$rc" -eq 0 ] || ! grep -q "unknown sd_mode 'bogus'" <<<"$out"; then
   echo "FAIL: expected sd_mode 'bogus' to stop the job (exit $rc)"
   echo "$out"

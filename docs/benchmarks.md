@@ -165,10 +165,10 @@ seeds.
 | 5 GeV | neutrinos | 717 | | 717 (+0.0 ± 4.4%) |
 | | muons | 558 | | 541 (−3.0 ± 5.1%) |
 
-All agree within the statistical uncertainty, except charged pions with
-`no_pre_equilibrium`: 12 ± 7% more frequent, a difference of 1.7 standard
-deviations. The momentum spectra all agree. The rarer species (kaons, K⁰L,
-photons) agree within 2 standard deviations. Only the plane behind the
+All differences from `full` are below 2 standard deviations, including the
+rarer species (kaons, K⁰L, photons). The largest is charged pions with
+`no_pre_equilibrium`, 12 ± 7% more frequent (1.7 standard deviations). The
+momentum spectra all agree. Only the plane behind the
 hadron absorber was compared, not detector-level quantities, and not the 10
 and 20 GeV cuts.
 

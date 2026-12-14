@@ -144,23 +144,35 @@ class TraceWriter {
   std::atomic<bool> enabled_{false};
 };
 
+namespace detail {
+
+// Flushes and closes the JSON array at static destruction.
+class Closer {
+ public:
+  explicit Closer(TraceWriter* target) : target_{target} {}
+  ~Closer() { target_->close(); }
+  Closer(Closer const&) = delete;
+  Closer& operator=(Closer const&) = delete;
+  Closer(Closer&&) = delete;
+  Closer& operator=(Closer&&) = delete;
+
+ private:
+  TraceWriter* target_;
+};
+
+}  // namespace detail
+
 inline TraceWriter& writer() {
   // Intentionally leaked so mutex_ and enabled_ outlive any worker thread or
   // earlier-constructed static/thread_local object emitting trace events during
-  // teardown; the separate RAII closer flushes and closes the JSON array.
-  static auto* const instance = new TraceWriter();
-  struct Closer {
-    explicit Closer(TraceWriter* target) : target_{target} {}
-    ~Closer() { target_->close(); }
-    Closer(Closer const&) = delete;
-    Closer& operator=(Closer const&) = delete;
-    Closer(Closer&&) = delete;
-    Closer& operator=(Closer&&) = delete;
-
-   private:
-    TraceWriter* target_;
-  };
-  static Closer const closer{instance};
+  // teardown. The closer is built inside the one-time initialisation, so a late
+  // call never passes through its definition after it has been destroyed
+  // ([basic.start.term]).
+  static auto* const instance = [] {
+    auto* const target = new TraceWriter();
+    static detail::Closer const closer{target};
+    return target;
+  }();
   return *instance;
 }
 

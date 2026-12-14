@@ -24,10 +24,8 @@
 // be traced back to the event it came from even when the earlier stage
 // dropped empty events.
 
-#include <TFile.h>
 #include <spdlog/spdlog.h>
 
-#include <ROOT/RNTuple.hxx>
 #include <ROOT/RNTupleDescriptor.hxx>
 #include <ROOT/RNTupleReader.hxx>
 #include <ROOT/RNTupleView.hxx>
@@ -60,21 +58,7 @@ class FileSource {
           std::to_string(skip));
     }
 
-    // Open the file through TFile first so its streamer infos are known to
-    // ROOT. data-model's I/O rules need them to read files written by an
-    // older data-model (e.g. v0.5.0 output read with 0.6); without them the
-    // read aborts in RFieldMeta (root-project/root#23146).
-    file_.reset(TFile::Open(input_file.c_str()));
-    if (!file_ || file_->IsZombie()) {
-      throw std::runtime_error("file_source: cannot open '" + input_file + "'");
-    }
-    const std::unique_ptr<ROOT::RNTuple> anchor{
-        file_->Get<ROOT::RNTuple>(ntuple.c_str())};
-    if (!anchor) {
-      throw std::runtime_error("file_source: no RNTuple '" + ntuple + "' in '" +
-                               input_file + "'");
-    }
-    reader_ = ROOT::RNTupleReader::Open(*anchor);
+    reader_ = ROOT::RNTupleReader::Open(ntuple, input_file);
     n_entries_ = reader_->GetNEntries();
     auto const& descriptor = reader_->GetDescriptor();
     auto const has_field = [&descriptor](std::string const& name) {
@@ -155,8 +139,6 @@ class FileSource {
  private:
   long skip_;
   ROOT::NTupleSize_t n_entries_{0};
-  // Declared before reader_, so it outlives the reader.
-  std::unique_ptr<TFile> file_;
   std::unique_ptr<ROOT::RNTupleReader> reader_;
   std::optional<ROOT::RNTupleView<std::vector<SHiP::MCParticle>>> mc_view_;
   // Set only when the input carries an "event_header" field; absent for files

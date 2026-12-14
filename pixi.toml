@@ -41,7 +41,7 @@ field-service-tools = ">=0.6,<0.7"
 # workflows/gun_st_field.jsonnet.
 ship-field-maps = ">=0.1"
 phlex = ">=0.4.1"
-root = ">=6.40"
+root = ">=6.42"
 # aegir/phlex are C++23 — pull the matching ROOT build variant.
 root_cxx_standard = "==23"
 geant4 = ">=11.5"

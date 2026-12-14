@@ -12,8 +12,8 @@
 // Architecture:
 //   - Master init (G4MTRunManager, geometry/physics) runs on the process-wide
 //     SHiP::geometry_thread(), shared with every other Geant4 geometry user
-//     (e.g. aegir-genie's GENIE geometry analyzer): Geant4 permits only one
-//     geometry-creating thread per process (aegir-genie issue #11)
+//     (e.g. aegir-genie's GENIE geometry analyzer), so all Geant4 geometry
+//     in the process is created on one thread (aegir-genie issue #11)
 //   - Per phlex-thread: G4WorkerRunManagerKernel + G4EventManager for tracking
 //   - No G4VUserPrimaryGeneratorAction — events built directly from MCParticle
 
@@ -525,13 +525,16 @@ class Geant4Sim {
         *geo, *field, cfg_.sd_mode, cfg_.ke_threshold, cfg_.regions,
         cfg_.scoring_planes, cfg_.strict_node_ids);
 
-    // Master initialisation runs on the process-wide geometry thread: only
-    // one thread per process may create Geant4 geometry (G4GeomSplitter's
-    // slot count is shared while its data array is thread-local), and other
-    // plugins — e.g. aegir-genie's GENIE geometry analyzer — create theirs
-    // on this thread too (aegir-genie issue #11, Geant4 bug #2747). The call
-    // blocks until initialisation is done; exceptions propagate to the
-    // caller in simulate(), which records them as a sticky init failure.
+    // Master initialisation runs on the process-wide geometry thread, where
+    // other plugins (e.g. aegir-genie's GENIE geometry analyzer) create
+    // their Geant4 geometry too (aegir-genie issue #11). Geant4 expects all
+    // geometry to be created by its master thread. Before 11.4.3 a second
+    // creating thread crashed in G4GeomSplitter (Geant4 bug #2747); the fix
+    // removed the crash, but Geant4 still does not support creating
+    // geometry on several threads. ~Geant4Sim also empties the geometry
+    // stores on this thread. The call blocks until initialisation is done;
+    // exceptions propagate to the caller in simulate(), which records them
+    // as a sticky init failure.
     SHiP::geometry_thread().run([this] {
       AEGIR_TRACE_THREAD_NAME("g4_master");
       AEGIR_TRACE_EVENT("g4", "init_master");

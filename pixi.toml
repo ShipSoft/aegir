@@ -168,16 +168,13 @@ git diff --unified=0 --diff-filter=d --merge-base origin/main -- '*.cpp' '*.hpp'
 ''', depends-on = ["build"] }
 
 # Test coverage: an instrumented Debug build in build-coverage/ (activate.sh
-# loads its plugins via AEGIR_BUILD_DIR, see activate-coverage.sh), the ctest suite and
-# the smoke run on it, then a gcovr report in coverage/. `pixi run -e coverage
+# points AEGIR_BUILD_DIR there in this environment, so phlex loads its
+# plugins), the ctest suite and the smoke run on it, then a gcovr report in coverage/. `pixi run -e coverage
 # coverage-report` does all of it; CI uploads coverage/coverage.xml to Codecov.
 # -fprofile-update=atomic: phlex calls the plugins from several TBB threads,
 # and plain counters lose increments when they race.
 [feature.coverage.dependencies]
 gcovr = ">=8"
-
-[feature.coverage.activation]
-scripts = ["activate-coverage.sh"]
 
 [feature.coverage.tasks]
 coverage-configure = { cmd = """

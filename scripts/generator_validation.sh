@@ -39,9 +39,17 @@ expect_phlex_fail() { # label expected_pattern source_jsonnet
 }
 EOF
 
-  local out
-  if out=$(phlex -c <(jsonnet "$cfg") 2>&1); then
+  local out rc
+  out=$(phlex -c <(jsonnet "$cfg") 2>&1) && rc=0 || rc=$?
+  if ((rc == 0)); then
     echo "FAIL [$label]: expected failure matching '$pattern', but phlex succeeded" >&2
+    echo "$out" >&2
+    exit 1
+  fi
+  # A status above 128 is a signal, e.g. SIGABRT from an uncaught exception,
+  # whose what() would otherwise match the pattern.
+  if ((rc > 128)); then
+    echo "FAIL [$label]: phlex was killed by signal $((rc - 128)), expected a clean failure" >&2
     echo "$out" >&2
     exit 1
   fi
@@ -56,9 +64,17 @@ expect_bench_fail() { # label expected_pattern args...
   local label=$1
   local pattern=$2
   shift 2
-  local out
-  if out=$("$bench" "$@" 2>&1); then
+  local out rc
+  out=$("$bench" "$@" 2>&1) && rc=0 || rc=$?
+  if ((rc == 0)); then
     echo "FAIL [$label]: expected failure matching '$pattern', but benchmark succeeded" >&2
+    echo "$out" >&2
+    exit 1
+  fi
+  # A status above 128 is a signal, e.g. SIGABRT from an uncaught exception,
+  # whose what() would otherwise match the pattern.
+  if ((rc > 128)); then
+    echo "FAIL [$label]: benchmark was killed by signal $((rc - 128)), expected a clean failure" >&2
     echo "$out" >&2
     exit 1
   fi

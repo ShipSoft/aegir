@@ -1,5 +1,7 @@
 # aegir
 
+[![codecov](https://codecov.io/gh/ShipSoft/aegir/graph/badge.svg)](https://codecov.io/gh/ShipSoft/aegir)
+
 Phlex-based simulation framework for the SHiP experiment.
 
 ## Documentation

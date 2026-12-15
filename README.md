@@ -45,7 +45,7 @@ do not need to install these manually when using pixi.
 
 - [SHiPDataModel](https://github.com/ShipSoft/data-model) (event data classes)
 - [Phlex](https://github.com/Framework-R-D/phlex) 0.4.1+ (+ Boost, TBB, spdlog)
-- ROOT 6.40+ (Core, RIO, Hist, MathCore, ROOTNTuple)
+- ROOT 6.42+ (Core, RIO, Hist, MathCore, ROOTNTuple)
 - Geant4 11.5+ (with multi-threading enabled)
 - Pythia8 8.312+
 - Random123

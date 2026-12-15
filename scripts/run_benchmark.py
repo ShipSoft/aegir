@@ -39,16 +39,17 @@ WORKFLOW_JSONNET = {
 
 
 def absolutize_env_paths(env, base_dir):
-    """Resolve relative entries in plugin/library search paths against base_dir."""
+    """Resolve relative entries in executable/plugin/library search paths against base_dir.
+
+    An empty entry means the current directory, so it becomes base_dir too.
+    """
     out = dict(env)
-    for var in ("PHLEX_PLUGIN_PATH", "LD_LIBRARY_PATH"):
+    for var in ("PATH", "PHLEX_PLUGIN_PATH", "LD_LIBRARY_PATH"):
         val = out.get(var)
         if not val:
             continue
         entries = [
-            os.path.abspath(os.path.join(base_dir, p))
-            if p and not os.path.isabs(p)
-            else p
+            p if os.path.isabs(p) else os.path.abspath(os.path.join(base_dir, p))
             for p in val.split(os.pathsep)
         ]
         out[var] = os.pathsep.join(entries)

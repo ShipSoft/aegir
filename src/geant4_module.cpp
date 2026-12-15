@@ -227,7 +227,10 @@ struct Geant4SimConfig {
   // full simulates both, as Geant4 and FairShip do. no_pre_equilibrium skips
   // the first stage and hands the excited nucleus straight to evaporation.
   // none skips both: the nucleus emits nothing, and its excitation energy
-  // becomes kinetic energy of the recoiling ion.
+  // becomes kinetic energy of the recoiling ion. Only for nuclei left by the
+  // string model (FTFP, above 3 to 6 GeV) and the light-ion cascade: the
+  // Bertini cascade below 6 GeV keeps its own evaporation (see
+  // docs/benchmarks.md for why).
   NuclearDeexcitation nuclear_deexcitation = NuclearDeexcitation::full;
   int verbosity = 0;
   int concurrency = 1;

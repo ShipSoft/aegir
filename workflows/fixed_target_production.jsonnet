@@ -22,8 +22,9 @@
 //           as FairShip does. 'no_pre_equilibrium' skips its first stage:
 //           1.5 to 2 times as fast, and with ecut 0.5 the yields at the plane
 //           agree within the statistical uncertainty, except 12 ± 7% more
-//           charged pions. 'none' skips it entirely, faster still. See
-//           docs/benchmarks.md
+//           charged pions. 'none' skips it entirely, faster still. Both
+//           act on interactions above 3 to 6 GeV (FTFP); the Bertini
+//           cascade below keeps its own evaporation. See docs/benchmarks.md
 //   events  number of proton interactions
 //
 // Needs the GeoModel geometry DB (pixi run build_geometry, see README).

@@ -127,6 +127,17 @@ evaporation, photon emission and break-up of what is left of the nucleus.
 - `none` skips both. The nucleus emits nothing, and its excitation energy
   becomes kinetic energy of the recoiling ion.
 
+The setting reaches Geant4's pre-compound model and excitation handler,
+which de-excite what the string model (FTFP, above 3 to 6 GeV) and the
+light-ion cascade leave behind. The Bertini cascade, which takes nucleons,
+pions and kaons below 6 GeV, de-excites with its own evaporation models and
+ignores it, as do the high-precision neutron models below 20 MeV. Bertini
+can be switched to the pre-compound model (`/process/had/cascade/usePreCompound`)
+so that the setting reaches it too, but that made both modes slower than
+`full` with a 0.5 GeV cut (on the machine below: `no_pre_equilibrium` 146 ms
+and `none` 943 ms per event, against 113 ms), so aegir leaves Bertini as it
+is.
+
 Time per event on a different machine (AMD EPYC-Genoa virtual machine, one
 pinned core, wall time, 1020 minus 20 events, three repeats that agree to
 within 1 ms), with the speed-up over `full` in brackets:

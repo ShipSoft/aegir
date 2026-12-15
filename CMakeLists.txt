@@ -30,7 +30,7 @@ find_package(spdlog REQUIRED)
 find_package(phlex 0.4.1 REQUIRED)
 find_package(
     ROOT
-    6.40
+    6.42
     REQUIRED
     COMPONENTS Core RIO Tree Hist MathCore ROOTNTuple
 )

@@ -101,17 +101,19 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
       }
     }
     for (std::size_t i = 0; i < sensitive_volumes.size(); ++i) {
+      if (labels_any[i]) {
+        continue;
+      }
+      // One error per entry: one that labels nothing either matches nothing
+      // or matches only volumes that an earlier entry labels.
       auto const& pattern = sensitive_volumes[i].pattern;
-      if (!matches_any[i]) {
-        sensitive_volume_error(
-            i, std::format("pattern '{}' matches no logical volumes", pattern));
-      }
-      if (!labels_any[i]) {
-        sensitive_volume_error(
-            i, std::format("pattern '{}' matches only volumes that an earlier "
-                           "entry already labels",
-                           pattern));
-      }
+      sensitive_volume_error(
+          i, matches_any[i]
+                 ? std::format("pattern '{}' matches only volumes that an "
+                               "earlier entry already labels",
+                               pattern)
+                 : std::format("pattern '{}' matches no logical volumes",
+                               pattern));
     }
   }
 

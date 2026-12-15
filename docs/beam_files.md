@@ -95,12 +95,13 @@ z and tracked from there. With `keep_time`, the flight time is added.
 ## Running
 
 `workflows/beam_file_st.jsonnet` runs a file through the GeoModel geometry.
-To read the whole file, count its entries and pass the count as `events`:
+To read the whole file, count its entries and pass the count as `events`.
+`jsonnet` comes with the pixi environment, so run this from `pixi shell`:
 
 ```sh
 f=root://eospublic.cern.ch//eos/workspace/s/sba-sim/north-area/p42/ship-beamfiles/2026-11-24_p42-postls3-v23_collimation-leakage_mibs-in_HADRON_STOPPER.root
-n=$(pixi run python3 scripts/count_entries.py "$f")
-pixi run phlex -c <(jsonnet --tla-str infile="$f" --tla-code events="$n" \
+n=$(python3 scripts/count_entries.py "$f")
+phlex -c <(jsonnet --tla-str infile="$f" --tla-code events="$n" \
     --tla-str kind=background workflows/beam_file_st.jsonnet)
 ```
 

@@ -58,9 +58,9 @@ constexpr char const* kName = "beam_file_source";
 struct Settings {
   std::string file;
   std::string tree;  // empty: the file's only TTree
-  SHiP::Length z;
-  SHiP::Length x_offset;
-  SHiP::Length y_offset;
+  SHiP::Length z{};
+  SHiP::Length x_offset{};
+  SHiP::Length y_offset{};
   long long first_entry = 0;
   // Where set, each particle is moved along its direction, in a straight
   // line, from the file's plane to this z: for a plane upstream of material
@@ -173,9 +173,9 @@ class BeamFileSource {
   // HADRON_STOPPER, ...) follows the sampler it was recorded at.
   std::string only_tree_name() const {
     std::vector<std::string> trees;
-    for (auto* obj : *file_->GetListOfKeys()) {
-      auto const* key = static_cast<TKey const*>(obj);
-      if (std::string{key->GetClassName()} == "TTree" &&
+    for (auto const* obj : *file_->GetListOfKeys()) {
+      auto const* key = dynamic_cast<TKey const*>(obj);
+      if (key != nullptr && std::string{key->GetClassName()} == "TTree" &&
           (trees.empty() || trees.back() != key->GetName())) {
         trees.emplace_back(key->GetName());  // cycles of one tree are adjacent
       }
@@ -224,7 +224,7 @@ class BeamFileSource {
     // Each branch must hold one value per entry. SetBranchAddress checks the
     // element type but not the length, so an array branch (weight[16]/D,
     // say) would bind and then overwrite the neighbouring buffers.
-    auto* leaves = tree_->GetBranch(name)->GetListOfLeaves();
+    auto const* leaves = tree_->GetBranch(name)->GetListOfLeaves();
     auto const* leaf = leaves->GetEntries() == 1
                            ? dynamic_cast<TLeaf const*>(leaves->At(0))
                            : nullptr;
@@ -274,7 +274,7 @@ class BeamFileSource {
   // Rest mass in GeV, for the particle's energy (Geant4 derives its own from
   // the momentum, so this only fills the record). Caller must hold io_mutex_.
   double mass_of(int pdg) {
-    if (auto it = masses_.find(pdg); it != masses_.end()) {
+    if (auto const it = masses_.find(pdg); it != masses_.end()) {
       return it->second;
     }
     double mass = 0.0;

@@ -82,6 +82,7 @@ The other settings are:
 | `weight_scale` | 1               | factor applied to every weight                           |
 
 Asking for more events than the file has entries stops the job with an error.
+So does `project_to_z` when an entry does not move downstream (`zp <= 0`).
 
 ### Starting the beam in front of the target
 
@@ -94,14 +95,16 @@ z and tracked from there. With `keep_time`, the flight time is added.
 ## Running
 
 `workflows/beam_file_st.jsonnet` runs a file through the GeoModel geometry.
-Count the entries first if you want to read the whole file:
+To read the whole file, count its entries and pass the count as `events`:
 
 ```sh
 f=root://eospublic.cern.ch//eos/workspace/s/sba-sim/north-area/p42/ship-beamfiles/2026-11-24_p42-postls3-v23_collimation-leakage_mibs-in_HADRON_STOPPER.root
-pixi run python3 scripts/count_entries.py "$f"
-pixi run phlex -c <(jsonnet --tla-str infile="$f" --tla-code events=1000 \
+n=$(pixi run python3 scripts/count_entries.py "$f")
+pixi run phlex -c <(jsonnet --tla-str infile="$f" --tla-code events="$n" \
     --tla-str kind=background workflows/beam_file_st.jsonnet)
 ```
+
+For a test, pass a smaller number such as `events=1000` instead.
 
 For the beam, use `--tla-str kind=beam` and usually `--tla-code project_to_z=-100`.
 Reading over xrootd needs a valid Kerberos ticket (`kinit`).
@@ -111,7 +114,8 @@ Rates per proton on target come out differently for the two kinds of file:
 - Background files: the weights are already per proton on target. Sum
   `event_header.weight` over the events you are interested in and divide by
   the fraction of the file you simulated (entries simulated over entries in
-  the file), and by `weight_scale` if you set one. This gives the rate for
+  the file), and by `weight_scale` if you set one (a scale of 0 loses the
+  weights, so the rate cannot be recovered). This gives the rate for
   the whole file only if the entries you simulated are typical of the file,
   which a run over the first entries need not be. Simulate the whole file
   if in doubt.

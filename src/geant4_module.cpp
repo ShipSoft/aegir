@@ -878,6 +878,12 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
         "' (expected 'scoring', 'merged' or 'crossing')");
   }
 
+  // Replaced by nuclear_deexcitation; ignoring it would silently run full.
+  if (config.get_if_present<bool>("pre_equilibrium")) {
+    throw std::invalid_argument(
+        "geant4_module: pre_equilibrium was removed, use nuclear_deexcitation "
+        "('full', 'no_pre_equilibrium' or 'none')");
+  }
   auto const nuclear_deexcitation = parse_nuclear_deexcitation(
       config.get<std::string>("nuclear_deexcitation", std::string{"full"}));
 

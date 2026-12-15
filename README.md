@@ -174,6 +174,15 @@ export PHLEX_PLUGIN_PATH="$PWD/build:$PHLEX_PLUGIN_PATH"
 phlex -c workflows/gun_only.jsonnet
 ```
 
+### On lxplus and HTCondor
+
+On lxplus, build a clone with `pixi cvmfs build`, which takes the
+environment from the SHiP package cache on CVMFS instead of installing it
+into your AFS area. See
+[Installation: On lxplus](https://shipsoft.github.io/Documentation/simulation/installation/#on-lxplus).
+[aegir on HTCondor](https://shipsoft.github.io/Documentation/htcondor/aegir/)
+has a job script and submit file for productions on the CERN batch system.
+
 ## Geometry
 
 Three geometry providers are available, selectable via workflow configuration:

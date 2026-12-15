@@ -306,7 +306,29 @@ geometry always uses `Scoring`, with id 99.
 by GeoModel: the upstream-tagger tiles, the SBT cells, the straw gas, the
 calorimeter's fibre cores and scintillator bars, and the timing-detector
 bars. The SBT pattern also matches the cells' aluminium walls, which share
-their name prefix.
+their name prefix
+([ShipSoft/geometry#173](https://github.com/ShipSoft/geometry/issues/173)).
+
+With shipgeometry 0.3.0, only the straws' and the timing-detector bars'
+hits get a `geometry_node_id` that names their volume. The upstream-tagger
+tiles are numbered within each of the tagger's seven regions, and the level
+above numbers the regions, so no `id_depth` tells all the tiles apart: their
+hits carry the tile's index in its region. The SBT cells, the calorimeter's
+fibre cores and bars carry no tag at all, so their hits get `-1`; the
+calorimeter digitisation finds the channel from the hit position instead.
+Every job using this list therefore logs 74 warnings about shared ids: one
+for each tile volume and one for each of the calorimeter's 72 logical
+volumes (48 fibre-core, 12 `wide_pvt`, 12 `thin_ps`). The SBT cells are
+not among them, since each cell is a logical volume of its own, placed once,
+and the check compares the placements of one volume. With
+`strict_node_ids: true` these jobs stop, so no workflow sets it until the
+geometry tags the volumes. This is tracked in
+[ShipSoft/geometry#169](https://github.com/ShipSoft/geometry/issues/169)
+(the tags and the tile numbering),
+[ShipSoft/aegir#169](https://github.com/ShipSoft/aegir/issues/169) (telling
+placements of one volume apart) and
+[ShipSoft/aegir#167](https://github.com/ShipSoft/aegir/issues/167) (a volume
+id for every hit, calorimeter first).
 
 A detector hit's `geometry_node_id` says which volume of its detector it
 came from. It is the Geant4 copy number `id_depth` levels above the volume

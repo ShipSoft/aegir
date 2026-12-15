@@ -59,15 +59,36 @@
     // patterns (upstream_tagger, trackers, calorimeter, timing_detector) also
     // match the subsystems' containers, walls and absorbers.
     sensitive_volumes: [
-      { pattern: '/SHiP/upstream_tagger/fine_tile', detector: 'UpstreamTagger' },
-      { pattern: '/SHiP/upstream_tagger/coarse_tile', detector: 'UpstreamTagger' },
+      // The upstream-tagger tiles. A tile's own tag (id_depth 0) numbers it,
+      // but only within its region: shipgeometry 0.3.0 restarts the count in
+      // each of the tagger's seven regions (four of fine tiles, three of
+      // coarse), and the level above numbers the regions. No id_depth tells
+      // all the tiles apart, so aegir warns about both volumes, and a hit's
+      // geometry_node_id is its tile's index in the region until the
+      // geometry numbers the tiles across the tagger. Tracked in
+      // ShipSoft/geometry#169 (the numbering), ShipSoft/aegir#169 (telling
+      // placements of one volume apart) and ShipSoft/aegir#167 (a volume id
+      // for every hit).
+      { pattern: '/SHiP/upstream_tagger/fine_tile', detector: 'UpstreamTagger', id_depth: 0 },
+      { pattern: '/SHiP/upstream_tagger/coarse_tile', detector: 'UpstreamTagger', id_depth: 0 },
       // The SBT's liquid-scintillator cells. Their aluminium walls share the
-      // prefix, so this matches them too.
+      // prefix, so this matches them too (ShipSoft/geometry#173). Neither
+      // carries a tag (ShipSoft/geometry#169), so their hits get
+      // geometry_node_id -1; each cell is a logical volume of its own, placed
+      // once, so aegir has no shared placements to warn about.
       { pattern: '/SHiP/decay_volume/sbt/sensors', detector: 'SurroundTagger' },
       // The straw gas, not the straw_wall around it. Every straw's gas has
       // the same tag; the straw's id is on its wall, one level up.
       { pattern: '/SHiP/trackers/straw_gas', detector: 'StrawTubes', id_depth: 1 },
       // The HPL fibre cores (not their cladding) and the scintillator bars.
+      // Neither they nor any level above them carries a tag that tells them
+      // apart, so their hits get geometry_node_id -1, and aegir warns about
+      // each of their 72 logical volumes (48 fibre-core, 12 wide_pvt, 12
+      // thin_ps). The calorimeter digitisation finds a hit's channel from
+      // its position instead. Until the geometry tags them, strict_node_ids
+      // stops any job that uses this list. Tracked in ShipSoft/geometry#169
+      // (the tags), ShipSoft/aegir#169 (telling placements of one volume
+      // apart) and ShipSoft/aegir#167 (the calorimeter's volume ids).
       { pattern: 'HPL_FiberCoreLog', detector: 'Calorimeter' },
       { pattern: '/SHiP/calorimeter/wide_pvt', detector: 'Calorimeter' },
       { pattern: '/SHiP/calorimeter/thin_ps', detector: 'Calorimeter' },

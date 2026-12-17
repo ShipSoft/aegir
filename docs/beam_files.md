@@ -110,6 +110,21 @@ For a test, pass a smaller number such as `events=1000` instead.
 For the beam, use `--tla-str kind=beam` and usually `--tla-code project_to_z=-100`.
 Reading over xrootd needs a valid Kerberos ticket (`kinit`).
 
+With the GeoModel geometry, scoring planes are the only sensitive volumes, so
+a run records hits only where you place a plane. For `kind=beam` the workflow
+places the plane 1 cm behind the hadron absorber, as `fixed_target_production`
+does. It records and stops every track reaching it above `ecut` and writes
+them as `plane_particles`, which `plane_replay.jsonnet` can take further. For
+`kind=background` it places none, since those particles start behind that
+plane. Pass planes of your own as `scoring_planes`, in the format of the
+geant4 module's `scoring_planes` (see `gun_st_scoring_planes.jsonnet`), for
+example a plane at the decay volume:
+
+```sh
+--tla-code 'scoring_planes=[{name: "decay_volume", id: 2, half_x: 3000,
+    half_y: 3000, half_z: 1, position: [0, 0, 33000]}]'
+```
+
 Rates per proton on target come out differently for the two kinds of file:
 
 - Background files: the weights are already per proton on target. Sum

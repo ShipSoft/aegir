@@ -1,7 +1,7 @@
 local lib = import 'lib.libsonnet';
-{
+function(events=100) {
   stage: lib.stage,
-  driver: lib.driver(100),
+  driver: lib.driver(events),
   resources: {
     field: lib.null_field,
     geometry: lib.geomodel_geometry,
@@ -11,7 +11,7 @@ local lib = import 'lib.libsonnet';
   },
   modules: {
     geant4: lib.geant4_crossing,
-    output: lib.full_output('fixed_target_output.root', 'fixed_target_validation.root') {
+    output: lib.full_output('fixed_target_output.root', 'fixed_target_validation.root', events) {
       filter_empty: true,
     },
   },

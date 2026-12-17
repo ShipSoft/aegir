@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <print>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -214,32 +216,51 @@ int main() {
   }
   check(threw, "a missing track is an error");
 
-  // Generator entries with negative, out-of-range, duplicate, or
-  // self-referencing mothers are sanitized so mothers_are_populated() holds.
-  std::vector<SHiP::MCParticle> const dirty_generator{
-      generator_particle(2212, SHiP::aegir::hepmc::beam, {}),  // 0
-      generator_particle(2212, SHiP::aegir::hepmc::beam, {}),  // 1
-      generator_particle(211, SHiP::aegir::hepmc::decayed,
-                         {-1, 0, 2, 99, 1, 0}),              // 2
-      generator_particle(-13, final_state, {-1, 99, 2, 2}),  // 3
+  // A mother listed twice appears once.
+  std::vector<SHiP::MCParticle> const duplicate_generator{
+      generator_particle(2212, SHiP::aegir::hepmc::beam, {}),           // 0
+      generator_particle(2212, SHiP::aegir::hepmc::beam, {}),           // 1
+      generator_particle(211, SHiP::aegir::hepmc::decayed, {0, 1, 0}),  // 2
+      generator_particle(-13, final_state, {2, 2}),                     // 3
   };
-  std::unordered_map<int, std::size_t> const dirty_primary{{1, 3}};
-  auto const dirty_out = SHiP::aegir::build_plane_particles(
-      {crossing(1, -13)}, find_track, dirty_primary, dirty_generator);
-  check(SHiP::mothers_are_populated(dirty_out),
-        "dirty generator mothers: mother links are consistent and populated");
-  // Recorded primary at plane, primary at origin, decayed pion, and two beams.
-  check(dirty_out.size() == 5,
-        "dirty generator mothers: every valid ancestor appears once");
-  auto const& dirty_primary_origin = dirty_out[dirty_out[0].mother_id];
-  check(dirty_primary_origin.mothers.size() == 1,
-        "dirty generator mothers: invalid and duplicate mothers dropped");
-  auto const& dirty_pion = dirty_out[dirty_primary_origin.mother_id];
-  check(
-      dirty_pion.mothers.size() == 2 &&
-          dirty_out[dirty_pion.mothers[0]].status == SHiP::aegir::hepmc::beam &&
-          dirty_out[dirty_pion.mothers[1]].status == SHiP::aegir::hepmc::beam,
-      "dirty generator mothers: distinct beam mothers preserved in order");
+  std::unordered_map<int, std::size_t> const duplicate_primary{{1, 3}};
+  auto const duplicate_out = SHiP::aegir::build_plane_particles(
+      {crossing(1, -13)}, find_track, duplicate_primary, duplicate_generator);
+  check(SHiP::mothers_are_populated(duplicate_out),
+        "duplicate generator mothers: mother links are consistent");
+  // Recorded primary at plane, primary at origin, pion, and two beams.
+  check(duplicate_out.size() == 5,
+        "duplicate generator mothers: every ancestor appears once");
+  auto const& duplicate_origin = duplicate_out[duplicate_out[0].mother_id];
+  check(duplicate_origin.mothers.size() == 1,
+        "duplicate generator mothers: a repeated mother is listed once");
+  auto const& duplicate_pion = duplicate_out[duplicate_origin.mother_id];
+  check(duplicate_pion.mothers.size() == 2 &&
+            duplicate_out[duplicate_pion.mothers[0]].status ==
+                SHiP::aegir::hepmc::beam &&
+            duplicate_out[duplicate_pion.mothers[1]].status ==
+                SHiP::aegir::hepmc::beam,
+        "duplicate generator mothers: distinct mothers kept in order");
+
+  // A negative, out-of-range or self-referencing mother is a broken input:
+  // dropping it would make the entry look like a root.
+  for (std::int32_t const bad : {-1, 99, 1}) {
+    std::vector<SHiP::MCParticle> const broken_generator{
+        generator_particle(2212, SHiP::aegir::hepmc::beam, {}),          // 0
+        generator_particle(211, SHiP::aegir::hepmc::decayed, {0, bad}),  // 1
+        generator_particle(-13, final_state, {1}),                       // 2
+    };
+    std::unordered_map<int, std::size_t> const broken_primary{{1, 2}};
+    bool threw_broken = false;
+    try {
+      std::ignore = SHiP::aegir::build_plane_particles(
+          {crossing(1, -13)}, find_track, broken_primary, broken_generator);
+    } catch (std::out_of_range const&) {
+      threw_broken = true;
+    }
+    check(threw_broken, "an invalid generator mother (" + std::to_string(bad) +
+                            ") is an error");
+  }
 
   // A track with parent_id == 0 that is missing from primary_source must
   // still fail loudly rather than silently turning into a root entry.

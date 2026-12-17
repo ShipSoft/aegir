@@ -39,9 +39,11 @@ local job = lib.events(std.parseInt(std.extVar('events')));
 {
   stage: lib.stage,
   driver: job.driver,
-  sources: {
+  resources: {
     field: lib.null_field,
     geometry: lib.builtin_geometry,
+  },
+  sources: {
     gun: lib.gun { pdg: std.parseInt(std.extVar('pdg')) },
   },
   modules: {

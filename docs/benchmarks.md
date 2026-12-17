@@ -92,7 +92,7 @@ event is the difference between a 420-event and a 20-event run divided by
 
 Raw data for the aegir rows (20- and 420-event runs), keyed by git SHA:
 `results/fixed_target_<sha>.json` (protocol: `pixi run -e bench
-bench-fixed-target`, run under `taskset -c 0`). A run from a tree with
+bench fixed-target`, run under `taskset -c 0`). A run from a tree with
 uncommitted changes is saved as `fixed_target_<sha>-dirty.*`, so it can't
 overwrite the results for the commit itself.
 
@@ -110,7 +110,7 @@ field in the full detector geometry. FairShip's generator also leaves out
 primaries below the cut or going backwards, and follows tracks that fall
 below the cut on the way, which aegir stops.
 
-To repeat the aegir side: `pixi run -e bench bench-fixed-target` (needs the
+To repeat the aegir side: `pixi run -e bench bench fixed-target` (needs the
 GeoModel geometry DB).
 
 ### Without the pre-equilibrium stage
@@ -266,14 +266,14 @@ environment variables (`EVENTS`, `G4_EVENTS`, `G4_CONCURRENCY`; see the top of
 `scripts/bench.sh` for the full list):
 
 ```sh
-pixi run -e bench bench-pythia8                         # default: 10k events
-EVENTS=100000 pixi run -e bench bench-pythia8           # override event count
-pixi run -e bench bench-geant4                          # G4 ST vs MT, 100 events
-G4_EVENTS=500 pixi run -e bench bench-geant4            # more events
-G4_EVENTS=500 pixi run -e bench bench-geant4-threads    # sweep 1,2,4,8 threads
-pixi run -e bench bench-fixed-target                    # fixed target on one thread, 20 and 420 events
-pixi run -e bench bench-fairship                        # default vs FairShip config
-pixi run -e bench bench-scaling                         # event count sweep
+pixi run -e bench bench pythia8                         # default: 10k events
+EVENTS=100000 pixi run -e bench bench pythia8           # override event count
+pixi run -e bench bench geant4                          # G4 ST vs MT, 100 events
+G4_EVENTS=500 pixi run -e bench bench geant4            # more events
+G4_EVENTS=500 pixi run -e bench bench geant4-threads    # sweep 1,2,4,8 threads
+pixi run -e bench bench fixed-target                    # fixed target on one thread, 20 and 420 events
+pixi run -e bench bench fairship                        # default vs FairShip config
+pixi run -e bench bench scaling                         # event count sweep
 ```
 
 Results are exported to `bench-*.md` and `bench-*.json` (gitignored).
@@ -291,8 +291,8 @@ Rebuild with tracing on, then run a small workflow:
 ```sh
 cmake -S . -B build -DAEGIR_ENABLE_TRACE=ON
 pixi run build
-pixi run -e bench profile-trace                 # default: gun_st_bench, 50 events
-TRACE_WORKFLOW=gun_mt_bench TRACE_EVENTS=200 pixi run -e bench profile-trace
+pixi run -e bench profile trace                 # default: gun_st_bench, 50 events
+TRACE_WORKFLOW=gun_mt_bench TRACE_EVENTS=200 pixi run -e bench profile trace
 ```
 
 `trace_<workflow>.json` is a Chrome Trace Event JSON file. Open in
@@ -307,8 +307,8 @@ quantifying the phlex↔Geant4 integration cost.
 ### Sample-based CPU profile (perf + flamegraph)
 
 ```sh
-pixi run -e bench profile-flamegraph                   # gun_st_bench, 500 events
-PROFILE_WORKFLOW=gun_mt_bench pixi run -e bench profile-flamegraph
+pixi run -e bench profile flamegraph                   # gun_st_bench, 500 events
+PROFILE_WORKFLOW=gun_mt_bench pixi run -e bench profile flamegraph
 ```
 
 Records at 99 Hz with DWARF call-graphs. If `flamegraph.pl` and
@@ -324,8 +324,8 @@ both aggregate (real time, CPU efficiency, RSS) and per-event
 required for the per-event columns; without it those columns are blank.
 
 ```sh
-pixi run -e bench bench-sweep                                   # gun_mt, 1000 events
-BENCH_WORKFLOW=fixed_target_mt pixi run -e bench bench-sweep    # SHiP-realistic
+pixi run -e bench bench sweep                                   # gun_mt, 1000 events
+BENCH_WORKFLOW=fixed_target_mt pixi run -e bench bench sweep    # SHiP-realistic
 ```
 
 The sweep emits `benchmark_<workflow>.csv` and, with `--plot`, a PNG
@@ -343,7 +343,7 @@ disjoint `T`-wide CPU slice via `taskset`, so every row of the sweep
 runs against a fully-loaded host.
 
 ```sh
-pixi run -e bench bench-sweep-saturated                         # default sweep
+pixi run -e bench bench sweep-saturated                         # default sweep
 ```
 
 The extra `copies` and `cohort_wall_s` columns let you compute

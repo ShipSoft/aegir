@@ -3,9 +3,9 @@
 #
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
-# Benchmarks behind the `bench-*` pixi tasks. Run them through pixi, e.g.
-#   pixi run -e bench bench-geant4
-#   G4_EVENTS=500 pixi run -e bench bench-geant4-threads
+# Benchmarks behind the `bench` pixi task. Run them through pixi, e.g.
+#   pixi run -e bench bench geant4
+#   G4_EVENTS=500 pixi run -e bench bench geant4-threads
 # The environment variables below override the defaults. See docs/benchmarks.md.
 
 set -euo pipefail
@@ -36,8 +36,10 @@ phlex_cmd() {
 hf() { hyperfine --shell=bash "$@"; }
 
 usage() {
-  cat >&2 <<EOF
-Usage: $0 <benchmark>
+  local status=${1:-2}
+  if ((status == 0)); then exec 3>&1; else exec 3>&2; fi
+  cat >&3 <<EOF
+Usage: pixi run -e bench bench <benchmark>
 
 Benchmarks:
   pythia8          standalone Pythia8 vs phlex workflows
@@ -53,12 +55,15 @@ Benchmarks:
   sweep            thread x parallelism sweep (CSV + plots)
   sweep-saturated  the same sweep with a fully loaded machine
 EOF
-  exit 2
+  exit "$status"
 }
 
 [[ $# -eq 1 ]] || usage
 
 case $1 in
+help | -h | --help)
+  usage 0
+  ;;
 pythia8)
   hf \
     --warmup 1 \

@@ -18,13 +18,27 @@
 //   seed         seeds Geant4, for reproducible batch jobs; without it each
 //                run draws its own (logged at startup)
 //   ecut         energy cut in GeV (default 0.5)
+//   scoring_planes  scoring planes for the geant4 module, the only sensitive
+//                volumes of the GeoModel geometry. Default for 'beam': the
+//                plane behind the hadron absorber, which records and stops
+//                every track reaching it, with `ecut` as its threshold, and
+//                writes them as plane_particles for plane_replay.jsonnet.
+//                Default for 'background': none, as its particles start
+//                behind that plane; pass planes of your own, e.g.
+//                --tla-code 'scoring_planes=[{name: "decay_volume", id: 2,
+//                half_x: 3000, half_y: 3000, half_z: 1,
+//                position: [0, 0, 33000]}]'
 //
 // Needs the GeoModel geometry DB (pixi run build_geometry, see README).
 local lib = import 'lib.libsonnet';
 function(infile, events, kind='background', first_entry=0, project_to_z=null,
-         seed=null, ecut=0.5) {
+         seed=null, ecut=0.5, scoring_planes=null) {
   local presets = { beam: lib.p42_beam, background: lib.p42_background },
   assert std.objectHas(presets, kind) : "kind must be 'beam' or 'background'",
+  local default_planes = {
+    beam: [lib.exit_hadron_absorber_plane { ke_threshold: ecut }],
+    background: [],
+  },
   stage: lib.stage,
   driver: lib.driver(events),
   sources: {
@@ -39,6 +53,7 @@ function(infile, events, kind='background', first_entry=0, project_to_z=null,
   modules: {
     geant4: lib.geant4_crossing {
       ke_threshold: ecut,
+      scoring_planes: if scoring_planes != null then scoring_planes else default_planes[kind],
       [if seed != null then 'seed']: seed,
     },
     output: lib.full_output('beam_file.root', 'beam_file_validation.root'),

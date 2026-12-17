@@ -218,7 +218,7 @@
   //
   // Pass `events`, the same total given to lib.driver, so the provenance record
   // records how many events were requested and readers can tell a complete
-  // file from one whose job stopped early. Without it the summary stores null.
+  // file from one whose job stopped early. Without it the record stores null.
   mc_only_output(rntuple_file, histo_file, events=null):: {
     cpp: 'sim_output_module',
     mode: 'mc_only',

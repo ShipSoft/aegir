@@ -377,8 +377,8 @@ add_test(
         ${CMAKE_CURRENT_BINARY_DIR}/eventcalc_sample_crlf.dat
 )
 
-# File summary: the event counts written next to the RNTuple, for complete,
-# filtered and early-stopping jobs.
+# Provenance: the job record written next to the events RNTuple, with event
+# counts for complete, filtered and early-stopping jobs.
 add_test(
     NAME provenance
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/provenance.sh

@@ -169,12 +169,23 @@ class ScoringSD : public G4VSensitiveDetector {
 // volume pointers never reach the output: hits are written in the order of
 // their first step, which is as reproducible as the stepping itself.
 //
+// merge_across_tracks drops the track from the key: every track that
+// deposits energy in a placement adds to one hit. The deposit and path length
+// are summed over all of them, and position, momentum and time are those of
+// the first step any track takes there. The track id and PDG code are those
+// of the track with the largest total deposit there, the lower track id on a
+// tie; a track that deposits nothing never names the hit. Which track
+// deposited what is lost, hence off by default.
+//
 // Geant4 builds one sensitive detector per worker thread, so the open hits
 // are members, not thread_local.
 class MergedScoringSD : public G4VSensitiveDetector {
  public:
-  MergedScoringSD(G4String const& name, SensitiveVolumeIds const* sensitive)
-      : G4VSensitiveDetector(name), sensitive_{sensitive} {}
+  MergedScoringSD(G4String const& name, SensitiveVolumeIds const* sensitive,
+                  bool merge_across_tracks = false)
+      : G4VSensitiveDetector(name),
+        sensitive_{sensitive},
+        merge_across_tracks_{merge_across_tracks} {}
 
   void Initialize(G4HCofThisEvent*) override { clear(); }
 
@@ -204,7 +215,9 @@ class MergedScoringSD : public G4VSensitiveDetector {
     auto const* touchable = step->GetPreStepPoint()->GetTouchable();
     // Reuse key_'s storage, so that a step in an open placement allocates
     // nothing. The world, at depth GetHistoryDepth(), is the same for all.
-    key_.track_id = step->GetTrack()->GetTrackID();
+    // Across tracks, every key has track id 0, which Geant4 never assigns.
+    auto const* track = step->GetTrack();
+    key_.track_id = merge_across_tracks_ ? 0 : track->GetTrackID();
     key_.path.clear();
     for (G4int depth = 0; depth < touchable->GetHistoryDepth(); ++depth) {
       key_.path.emplace_back(touchable->GetVolume(depth),
@@ -216,8 +229,22 @@ class MergedScoringSD : public G4VSensitiveDetector {
       open_.push_back({.hit = make_base_hit(step, *sensitive_)});
     }
     auto& open = open_[it->second];
-    open.edep += step->GetTotalEnergyDeposit();
+    auto const edep = step->GetTotalEnergyDeposit();
+    open.edep += edep;
     open.path += step->GetStepLength();
+
+    // Tracks take turns in a placement, so keep each one's running total
+    // and hand the hit to a track when its total takes the lead. Totals only
+    // grow, so the last leader has the largest total at the end of the event.
+    if (merge_across_tracks_ && edep > 0) {
+      auto const id = track->GetTrackID();
+      auto const total = (open.per_track[id] += edep);
+      if (total > open.lead || (total == open.lead && id < open.hit.track_id)) {
+        open.lead = total;
+        open.hit.track_id = id;
+        open.hit.pdg_code = track->GetDefinition()->GetPDGEncoding();
+      }
+    }
     return true;
   }
 
@@ -247,9 +274,13 @@ class MergedScoringSD : public G4VSensitiveDetector {
     SimHit hit;       // from the first step in the placement
     double edep = 0;  // Geant4 internal units, summed
     double path = 0;  // Geant4 internal units, summed
+    // merge_across_tracks only: each track's deposit here, and the largest.
+    std::unordered_map<int, double> per_track;
+    double lead = 0;  // Geant4 internal units
   };
 
   SensitiveVolumeIds const* sensitive_;
+  bool merge_across_tracks_;
   Placement key_;
   std::unordered_map<Placement, std::size_t, PlacementHash> index_;
   std::vector<OpenHit> open_;  // in the order of their first step

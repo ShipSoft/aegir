@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 CERN for the benefit of the SHiP Collaboration
+
+SPDX-License-Identifier: LGPL-3.0-or-later
+
+The builtin geometry (src/geometry_builtin_provider.cpp) written as GDML: a
+tungsten target at the origin and five silicon scoring planes downstream, in
+an air world. The example workflow workflows/gun_st_gdml.jsonnet and the
+gdml_geometry test load it. Materials are Geant4 NIST names, which the GDML
+reader builds on demand. Box sizes in GDML are full lengths.
+-->
+<gdml xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://service-spi.web.cern.ch/service-spi/app/releases/GDML/schema/gdml.xsd">
+  <define/>
+  <materials/>
+  <solids>
+    <box name="World" x="10000" y="10000" z="40000" lunit="mm"/>
+    <box name="Target" x="100" y="100" z="1000" lunit="mm"/>
+    <box name="ScoringPlane" x="4000" y="4000" z="0.6" lunit="mm"/>
+  </solids>
+  <structure>
+    <volume name="Target">
+      <materialref ref="G4_W"/>
+      <solidref ref="Target"/>
+    </volume>
+    <volume name="ScoringPlane">
+      <materialref ref="G4_Si"/>
+      <solidref ref="ScoringPlane"/>
+    </volume>
+    <volume name="World">
+      <materialref ref="G4_AIR"/>
+      <solidref ref="World"/>
+      <physvol name="Target" copynumber="0">
+        <volumeref ref="Target"/>
+        <position name="Target_pos" x="0" y="0" z="0" unit="mm"/>
+      </physvol>
+      <physvol name="ScoringPlane" copynumber="0">
+        <volumeref ref="ScoringPlane"/>
+        <position name="ScoringPlane_0_pos" x="0" y="0" z="2000" unit="mm"/>
+      </physvol>
+      <physvol name="ScoringPlane" copynumber="1">
+        <volumeref ref="ScoringPlane"/>
+        <position name="ScoringPlane_1_pos" x="0" y="0" z="4000" unit="mm"/>
+      </physvol>
+      <physvol name="ScoringPlane" copynumber="2">
+        <volumeref ref="ScoringPlane"/>
+        <position name="ScoringPlane_2_pos" x="0" y="0" z="6000" unit="mm"/>
+      </physvol>
+      <physvol name="ScoringPlane" copynumber="3">
+        <volumeref ref="ScoringPlane"/>
+        <position name="ScoringPlane_3_pos" x="0" y="0" z="8000" unit="mm"/>
+      </physvol>
+      <physvol name="ScoringPlane" copynumber="4">
+        <volumeref ref="ScoringPlane"/>
+        <position name="ScoringPlane_4_pos" x="0" y="0" z="10000" unit="mm"/>
+      </physvol>
+    </volume>
+  </structure>
+  <setup name="Default" version="1.0">
+    <world ref="World"/>
+  </setup>
+</gdml>

@@ -311,6 +311,14 @@ add_test(
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/geometry_provider_validation.sh
 )
 
+# GDML geometry: tests/data/target_planes.gdml, the builtin geometry written
+# as GDML, gives the same events as the builtin geometry, and the
+# gun_st_gdml example that loads it runs.
+add_test(
+    NAME gdml_geometry
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/gdml_geometry.sh
+)
+
 # Generator stage: the generator products carry the job's stage, including a
 # `phlex --stage` override. stage_probe is a test-only plugin (not installed)
 # that requires them from a given stage.

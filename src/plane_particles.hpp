@@ -163,13 +163,18 @@ std::vector<SHiP::MCParticle> build_plane_particles(
         generator_mothers.push_back(source.mother_id);  // pre-v0.5 data
       }
       for (auto const m : generator_mothers) {
-        if (m < 0 || std::cmp_greater_equal(m, generator.size())) {
-          continue;
+        // The generator sources only write valid links, so anything else is
+        // a broken input. Dropping the link would make the entry look like a
+        // root to anyone reading the ancestry, so it is an error, as a
+        // missing track is.
+        if (m < 0 || std::cmp_greater_equal(m, generator.size()) ||
+            std::cmp_equal(m, origin.key)) {
+          throw std::out_of_range(
+              "plane_particles: generator entry " + std::to_string(origin.key) +
+              " has the invalid mother " + std::to_string(m) + " (" +
+              std::to_string(generator.size()) + " generator entries)");
         }
         auto const g = static_cast<std::size_t>(m);
-        if (g == origin.key) {
-          continue;
-        }
         // Mother cycles terminate because add_generator() memoises in
         // generator_index before resolving mothers.
         auto const idx = static_cast<std::int32_t>(

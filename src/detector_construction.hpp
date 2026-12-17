@@ -52,6 +52,9 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
   // strict_node_ids: placements sharing a geometry_node_id stop the job
   // instead of logging a warning.
   bool strict_node_ids_;
+  // Used by MergedScoringSD: one hit per placement, not per track and
+  // placement.
+  bool merge_across_tracks_;
   // The sensitive volumes and their ids, matched once in Construct() and
   // read by every thread's ConstructSDandField.
   SensitiveVolumeIds sensitive_;
@@ -151,13 +154,14 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
       SHiP::Energy ke_threshold = SHiP::Energy::zero(),
       std::vector<std::pair<std::string, SHiP::Length>> regions = {},
       std::vector<ScoringPlaneConfig> scoring_planes = {},
-      bool strict_node_ids = false)
+      bool strict_node_ids = false, bool merge_across_tracks = false)
       : source_{&source},
         field_source_{&field_source},
         sd_mode_{sd_mode},
         ke_threshold_{ke_threshold},
         regions_{std::move(regions)},
-        strict_node_ids_{strict_node_ids} {
+        strict_node_ids_{strict_node_ids},
+        merge_across_tracks_{merge_across_tracks} {
     if (!scoring_planes.empty()) {
       scoring_world_ = new ScoringParallelWorld(std::move(scoring_planes));
       RegisterParallelWorld(scoring_world_);
@@ -215,7 +219,8 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     if (sd_mode_ == SDMode::crossing) {
       sd = new CrossingSD("CrossingSD", &sensitive_, ke_threshold_);
     } else if (sd_mode_ == SDMode::merged) {
-      sd = new MergedScoringSD("MergedScoringSD", &sensitive_);
+      sd = new MergedScoringSD("MergedScoringSD", &sensitive_,
+                               merge_across_tracks_);
     } else {
       sd = new ScoringSD("ScoringSD", &sensitive_);
     }

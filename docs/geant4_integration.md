@@ -149,6 +149,7 @@ unloading, causing crashes. This is a known Geant4 limitation.
 | `verbosity` | int | `0` | Geant4 run verbosity level |
 | `sd_mode` | string | `scoring` | Sensitive detector mode: `scoring`, `merged` or `crossing`, see [Sensitive detector modes](#sensitive-detector-modes). Any other value stops the job |
 | `ke_threshold` | double | `0.0` | Kinetic energy threshold for crossing SD (GeV) |
+| `merge_across_tracks` | bool | `false` | With `sd_mode: 'merged'`, write one hit per placement for all the tracks that deposit energy there, not one per track. Loses which particle deposited what, see [Merging across tracks](#merging-across-tracks). With any other `sd_mode` it stops the job |
 | `energy_cut` | bool | `false` | Kill tracks below `energy_cut_threshold`. Secondaries created below it are dropped before they are tracked, as FairShip's `PreTrack` does, so they take no step and are not recorded. Tracks that fall below it on the way are stopped at the end of that step. Primaries are always tracked for at least one step and recorded |
 | `energy_cut_threshold` | double | `ke_threshold` | KE below which tracks are killed (GeV) |
 | `particle_ke_cut` | double | `0.0` | KE below which secondary particles are not recorded (GeV) |
@@ -214,6 +215,34 @@ the geometry tree, told apart by the copy numbers at every level, not by
 `geometry_node_id`: two placements that share an id still give two hits.
 Merged hits are written at the end of the event, after any scoring-plane
 hits, in the order of their first step.
+
+#### Merging across tracks
+
+`merged` still writes one hit per track: a shower in one calorimeter cell
+gives a hit for every particle of it that deposits energy there. With
+
+```jsonnet
+geant4: lib.geant4 { sd_mode: 'merged', merge_across_tracks: true },
+```
+
+all of them make one hit per placement instead:
+
+| field | with `merge_across_tracks` |
+|:---|:---|
+| `energy_deposit`, `path_length` | summed over every track's steps in the placement |
+| `track_id`, `pdg_code` | of the track with the largest total deposit there; on a tie, the lower track id |
+| `position`, `momentum`, `time` | of the first step any track takes there |
+
+A track that deposits nothing in the placement never gives it its id, and
+placements are told apart as above, never by `geometry_node_id`.
+
+This throws away per-particle truth: whether a hit came from the signal
+muon or from a stray of its shower, or which particles to match a
+reconstructed track against, can no longer be answered. It is off by
+default for that reason. It suits a readout that only needs the energy per
+cell, such as a calorimeter, when the number of hits matters more than
+their origin. Where the origin matters, keep one hit per track and merge
+them at digitisation, which can keep the links to the particles.
 
 `crossing` answers "did this particle get here", like FairShip's
 `exitHadronAbsorber`. It records a hit when a track first enters a volume,

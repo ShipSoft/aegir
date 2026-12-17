@@ -189,6 +189,9 @@ struct Geant4SimConfig {
   std::uint32_t seed = 0;
   SDMode sd_mode = SDMode::scoring;
   SHiP::Energy ke_threshold = SHiP::Energy::zero();
+  // sd_mode 'merged' only: one hit per placement, summed over every track
+  // that deposits energy there, instead of one per track and placement.
+  bool merge_across_tracks = false;
   bool energy_cut = false;
   SHiP::Energy energy_cut_threshold = SHiP::Energy::zero();
   SHiP::Energy particle_ke_cut = SHiP::Energy::zero();
@@ -526,7 +529,7 @@ class Geant4Sim {
 
     detector_ = new ConfigurableDetectorConstruction(
         geo, field, cfg_.sd_mode, cfg_.ke_threshold, cfg_.regions,
-        cfg_.scoring_planes, cfg_.strict_node_ids);
+        cfg_.scoring_planes, cfg_.strict_node_ids, cfg_.merge_across_tracks);
 
     // Master initialisation runs on the process-wide geometry thread, where
     // other plugins (e.g. aegir-genie's GENIE geometry analyzer) create
@@ -871,6 +874,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
       .seed = seed,
       .sd_mode = sd_mode,
       .ke_threshold = ke_threshold,
+      .merge_across_tracks = config.get<bool>("merge_across_tracks", false),
       .energy_cut = config.get<bool>("energy_cut", false),
       .energy_cut_threshold = SHiP::aegir::get_quantity(
           config, "energy_cut_threshold", SHiP::Energy{ke_threshold}),
@@ -891,6 +895,14 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
     throw std::invalid_argument(
         "geant4_module: keep_particles 'hit_ancestry' needs every ancestor "
         "recorded; set particle_ke_cut to 0");
+  }
+
+  // Only the merged sensitive detector merges hits; anywhere else the option
+  // would be ignored without a word.
+  if (cfg.merge_across_tracks && cfg.sd_mode != SDMode::merged) {
+    throw std::invalid_argument(
+        "geant4_module: merge_across_tracks needs sd_mode 'merged' (got '" +
+        sd_mode_str + "')");
   }
 
   if (cfg.concurrency > active_parallelism) {

@@ -367,8 +367,10 @@ add_test(
 )
 
 # Merged hits: sd_mode 'merged' writes one hit per track and placement, with
-# the summed deposit of the steps sd_mode 'scoring' writes one hit each for,
-# and an unknown sd_mode stops the job.
+# the summed deposit of the steps sd_mode 'scoring' writes one hit each for;
+# with merge_across_tracks, one hit per placement, named after the track with
+# the largest deposit and the same at -j 1 and -j 4. An unknown sd_mode, or
+# merge_across_tracks without sd_mode 'merged', stops the job.
 add_test(
     NAME merged_hits
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/merged_hits.sh

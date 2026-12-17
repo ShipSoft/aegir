@@ -90,12 +90,12 @@ clang-tools = ">=20"
 # environment (path overrides in [feature.dev] below) sees no channel spec for
 # them and builds them from the sibling source checkouts instead.
 [feature.released.dependencies]
-# >=0.6: the snake_case field names and helpers (mothers_are_consistent,
-# mothers_are_populated, ...), the unit vocabulary in SHiP::units and
-# SHiP::view, and the SHiP::DataModel/SHiP::Units targets. Older releases
-# provide MCParticle::mothers (0.5) and SHiP/EventHeader.hpp (0.4), which the
-# generator sources fill.
-shipdatamodel = ">=0.6,<0.7"
+# >=0.7: the job provenance library (SHiP::DataModelIO), which the output
+# module writes its provenance record with. 0.6 brought the snake_case field
+# names and helpers (mothers_are_consistent, mothers_are_populated, ...), the
+# unit vocabulary in SHiP::units and SHiP::view, and the SHiP::DataModel/
+# SHiP::Units targets; 0.7 drops the old SHiP::SHiPDataModel/SHiPUnits names.
+shipdatamodel = ">=0.7,<0.8"
 shipgeometry = "*"
 # >=0.6: geant4WorldLogical() returns G4LogicalVolume& and the pre-0.5
 # spellings are gone. Its process-wide geometry thread and shared

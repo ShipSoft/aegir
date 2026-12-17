@@ -23,7 +23,7 @@ option(
 )
 
 # Dependencies
-find_package(SHiPDataModel 0.6...<0.7 REQUIRED)
+find_package(SHiPDataModel 0.7...<0.8 REQUIRED)
 find_package(SHiPFieldService 0.6...<0.7 REQUIRED COMPONENTS G4Adapter MapIO)
 
 find_package(spdlog REQUIRED)
@@ -445,7 +445,7 @@ add_test(NAME plane_particles COMMAND plane_particles_test)
 add_executable(sensitive_volumes_test tests/sensitive_volumes_test.cpp)
 target_link_libraries(
     sensitive_volumes_test
-    PRIVATE SHiP::SHiPDataModel phlex::configuration
+    PRIVATE SHiP::DataModel phlex::configuration
 )
 target_include_directories(
     sensitive_volumes_test

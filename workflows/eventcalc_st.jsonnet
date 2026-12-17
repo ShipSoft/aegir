@@ -15,7 +15,7 @@
 //       --ext-str simout=sim.root --ext-str histo=val.root \
 //       workflows/eventcalc_st.jsonnet
 local lib = import 'lib.libsonnet';
-{
+lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(std.parseInt(std.extVar('events'))),
   resources: {
@@ -32,4 +32,4 @@ local lib = import 'lib.libsonnet';
     geant4: lib.geant4,
     output: lib.full_output(std.extVar('simout'), std.extVar('histo')),
   },
-}
+})

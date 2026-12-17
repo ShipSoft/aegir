@@ -3,7 +3,7 @@
 // thread-safe and that the G4FieldManager wiring survives the master/worker
 // handoff.
 local lib = import 'lib.libsonnet';
-function(events=200) {
+function(events=200) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -17,4 +17,4 @@ function(events=200) {
     geant4: lib.geant4 { concurrency: 4, seed: 20260703 },
     output: lib.full_output('gun_mt_field_smoke.root', 'gun_mt_field_smoke_validation.root', events),
   },
-}
+})

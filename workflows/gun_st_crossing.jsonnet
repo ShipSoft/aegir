@@ -1,5 +1,5 @@
 local lib = import 'lib.libsonnet';
-function(events=1000) {
+function(events=1000) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -17,4 +17,4 @@ function(events=1000) {
     geant4: lib.geant4_crossing,
     output: lib.full_output('gun_crossing_output.root', 'gun_crossing_validation.root', events),
   },
-}
+})

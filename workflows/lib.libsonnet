@@ -250,8 +250,18 @@
   // with the seeds it sets. `output` names the sim_output_module. Seeds a module
   // draws at random because none is configured are not recorded.
   //   lib.with_run_info({ driver: ..., sources: ..., modules: { output: ... } })
+  // run_info is built from `self`, the workflow as finally composed, so a
+  // caller that extends the result (`lib.with_run_info({...}) { ... }`) records
+  // its overrides too. run_info itself is hidden while serialising.
   with_run_info(workflow, output='output')::
     workflow + {
-      modules+: { [output]+: { run_info: std.manifestJsonMinified(workflow) } },
+      local job = self,
+      modules+: {
+        [output]+: {
+          run_info: std.manifestJsonMinified(
+            job { modules+: { [output]+: { run_info:: null } } }
+          ),
+        },
+      },
     },
 }

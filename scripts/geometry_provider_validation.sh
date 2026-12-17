@@ -50,7 +50,7 @@ cat >"$workdir/gdml_missing.json" <<EOF
     "cpp": "generate_layers",
     "layers": { "event": { "total": 1 } }
   },
-  "sources": {
+  "resources": {
     "geometry": {
       "cpp": "geometry_gdml_provider",
       "gdml_file": "$workdir/nonexistent.gdml"
@@ -75,7 +75,7 @@ cat >"$workdir/geomodel_bad.json" <<'EOF'
     "cpp": "generate_layers",
     "layers": { "event": { "total": 1 } }
   },
-  "sources": {
+  "resources": {
     "geometry": {
       "cpp": "geometry_geomodel_provider",
       "db_file": "bad_dir/ship_geometry.db"

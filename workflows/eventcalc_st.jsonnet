@@ -15,9 +15,10 @@
 //       --ext-str simout=sim.root --ext-str histo=val.root \
 //       workflows/eventcalc_st.jsonnet
 local lib = import 'lib.libsonnet';
+local job = lib.events(std.parseInt(std.extVar('events')));
 lib.with_run_info({
   stage: lib.stage,
-  driver: lib.driver(std.parseInt(std.extVar('events'))),
+  driver: job.driver,
   resources: {
     field: lib.null_field,
     geometry: lib.geomodel_geometry,
@@ -30,6 +31,6 @@ lib.with_run_info({
   },
   modules: {
     geant4: lib.geant4,
-    output: lib.full_output(std.extVar('simout'), std.extVar('histo')),
+    output: job.full_output(std.extVar('simout'), std.extVar('histo')),
   },
 })

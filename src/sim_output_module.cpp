@@ -320,7 +320,12 @@ class PooledRNTupleWriter {
         filename, n_contexts, cluster_mib);
   }
 
-  auto acquire() { return pool_->acquire(); }
+  auto acquire() {
+    if (!pool_) {
+      throw std::logic_error("sim_output_module: write after finish()");
+    }
+    return pool_->acquire();
+  }
 
   // Flushes, commits and closes the RNTuple, then adds the provenance. A
   // failure in any step leaves the file without a record. RNTuple's own
@@ -337,7 +342,9 @@ class PooledRNTupleWriter {
       }
     };
 
-    attempt([this] { pool_->close(); });
+    if (pool_) {
+      attempt([this] { pool_->close(); });
+    }
     // Unconditional: contexts must not outlive the writer, even after a failed
     // flush, and all must be gone before CommitDataset().
     pool_.reset();

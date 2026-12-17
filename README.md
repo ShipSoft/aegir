@@ -188,7 +188,10 @@ before any module loads:
   (test geometry). Used by `workflows/gun_st.jsonnet` and friends. No setup
   needed.
 - **GDML** (`geometry_gdml_provider`) — load from a `.gdml` file. Set `gdml_file`
-  in the workflow to an absolute path. Example: `workflows/gun_st_gdml.jsonnet`.
+  in the workflow; a relative path is taken from the directory you run phlex
+  in. Example: `workflows/gun_st_gdml.jsonnet`, which loads
+  `tests/data/target_planes.gdml` (the builtin geometry as GDML) and runs from
+  the repository root.
 - **GeoModel** (`geometry_geomodel_provider`) — load from a GeoModel `.db` file
   via `SHiPGeometryService`. The `shipgeometry` conda package ships a
   `build_geometry` tool but does not bundle a pre-built DB; you generate one

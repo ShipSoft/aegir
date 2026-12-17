@@ -6,7 +6,7 @@ local lib = import 'lib.libsonnet';
     field: lib.null_field,
     geometry: {
       cpp: 'geometry_gdml_provider',
-      gdml_file: '../geometry-target-only/ship_target_only.gdml',
+      gdml_file: 'tests/data/target_planes.gdml',
       sensitive_volumes: ['ScoringPlane'],
     },
   },

@@ -4,7 +4,7 @@ local lib = import 'lib.libsonnet';
 // draws its own random seed. With parallel: true (PythiaParallel), events
 // arrive in arbitrary order, so only aggregates reproduce; drop it for
 // event-by-event reproducibility.
-function(seed=null, events=100) {
+function(seed=null, events=100) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -26,4 +26,4 @@ function(seed=null, events=100) {
     },
     output: lib.full_output('pythia8_mt_output.root', 'pythia8_mt_validation.root', events),
   },
-}
+})

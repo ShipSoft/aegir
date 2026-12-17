@@ -1,7 +1,7 @@
 // No-field control matching gun_st_field_smoke.jsonnet — same builtin geometry
 // and same 20 GeV μ− offset in x; field_null_provider means no deflection.
 local lib = import 'lib.libsonnet';
-function(events=100) {
+function(events=100) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -17,4 +17,4 @@ function(events=100) {
     geant4: lib.geant4 { seed: 20260703 },
     output: lib.full_output('gun_st_nofield_smoke.root', 'gun_st_nofield_smoke_validation.root', events),
   },
-}
+})

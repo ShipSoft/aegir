@@ -2,7 +2,7 @@ local lib = import 'lib.libsonnet';
 // Pass --tla-code seed=N (e.g. a batch job id) for reproducible large-scale
 // runs — it seeds both the generator source and Geant4; without it each
 // draws its own random seed.
-function(seed=null, events=100000) {
+function(seed=null, events=100000) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -22,4 +22,4 @@ function(seed=null, events=100000) {
       filter_empty: true,
     },
   },
-}
+})

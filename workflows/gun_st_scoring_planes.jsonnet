@@ -14,7 +14,7 @@
 // Pass --tla-code pdg=13 for muons (which also hit the silicon at z = 2 m,
 // but no later silicon plane, since the plane at 3 m kills them).
 local lib = import 'lib.libsonnet';
-function(pdg=14, events=200) {
+function(pdg=14, events=200) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -76,4 +76,4 @@ function(pdg=14, events=200) {
     },
     output: lib.full_output('gun_st_scoring_planes.root', 'gun_st_scoring_planes_validation.root', events),
   },
-}
+})

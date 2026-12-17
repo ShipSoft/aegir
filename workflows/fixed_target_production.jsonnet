@@ -27,7 +27,7 @@
 //
 // Needs the GeoModel geometry DB (pixi run build_geometry, see README).
 local lib = import 'lib.libsonnet';
-function(seed=null, ecut=0.5, events=100000, pre_equilibrium=true) {
+function(seed=null, ecut=0.5, events=100000, pre_equilibrium=true) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -54,4 +54,4 @@ function(seed=null, ecut=0.5, events=100000, pre_equilibrium=true) {
       filter_empty: true,
     },
   },
-}
+})

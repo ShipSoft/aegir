@@ -2,7 +2,7 @@
 // event_header records, so a run costs seconds. Use it to check that decay
 // vertices land inside the decay vessel before paying for a full simulation.
 local lib = import 'lib.libsonnet';
-{
+lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(std.parseInt(std.extVar('events'))),
   sources: {
@@ -11,4 +11,4 @@ local lib = import 'lib.libsonnet';
   modules: {
     output: lib.mc_only_output(std.extVar('simout'), std.extVar('histo')),
   },
-}
+})

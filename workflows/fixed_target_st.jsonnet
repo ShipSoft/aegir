@@ -1,5 +1,5 @@
 local lib = import 'lib.libsonnet';
-function(events=100) {
+function(events=100) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -15,4 +15,4 @@ function(events=100) {
       filter_empty: true,
     },
   },
-}
+})

@@ -21,7 +21,7 @@
 //
 // Needs the GeoModel geometry DB (pixi run build_geometry, see README).
 local lib = import 'lib.libsonnet';
-function(infile, events, skip=0, seed=null, ecut=0.5) {
+function(infile, events, skip=0, seed=null, ecut=0.5) lib.with_run_info({
   local job = lib.events(events),
   stage: lib.stage,
   driver: job.driver,
@@ -44,4 +44,4 @@ function(infile, events, skip=0, seed=null, ecut=0.5) {
     },
     output: job.full_output('plane_replay.root', 'plane_replay_validation.root'),
   },
-}
+})

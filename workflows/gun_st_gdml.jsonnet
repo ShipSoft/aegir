@@ -1,5 +1,5 @@
 local lib = import 'lib.libsonnet';
-function(events=10) {
+function(events=10) lib.with_run_info({
   stage: lib.stage,
   driver: lib.driver(events),
   resources: {
@@ -17,4 +17,4 @@ function(events=10) {
     geant4: lib.geant4,
     output: lib.full_output('gdml_output.root', 'gdml_validation.root', events),
   },
-}
+})

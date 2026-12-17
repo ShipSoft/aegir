@@ -218,9 +218,9 @@ See `docs/benchmarks.md` for details. The benchmarks are pixi tasks in the
 `bench` environment, which provides `hyperfine`:
 
 ```bash
-pixi run -e bench bench-geant4          # ST vs MT comparison
-pixi run -e bench bench-geant4-threads  # Thread count sweep
-pixi run -e bench bench-pythia8         # Standalone vs Phlex Pythia8
+pixi run -e bench bench geant4          # ST vs MT comparison
+pixi run -e bench bench geant4-threads  # Thread count sweep
+pixi run -e bench bench pythia8         # Standalone vs Phlex Pythia8
 ```
 
 ## Contributing

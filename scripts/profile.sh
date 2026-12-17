@@ -3,9 +3,9 @@
 #
 # SPDX-License-Identifier: LGPL-3.0-or-later
 
-# Profiling runs behind the `profile-*` pixi tasks:
-#   pixi run -e bench profile-flamegraph
-#   TRACE_WORKFLOW=gun_mt_bench TRACE_EVENTS=200 pixi run -e bench profile-trace
+# Profiling runs behind the `profile` pixi task:
+#   pixi run -e bench profile flamegraph
+#   TRACE_WORKFLOW=gun_mt_bench TRACE_EVENTS=200 pixi run -e bench profile trace
 # See docs/benchmarks.md.
 
 set -euo pipefail
@@ -17,20 +17,25 @@ TRACE_WORKFLOW=${TRACE_WORKFLOW:-gun_st_bench}
 TRACE_EVENTS=${TRACE_EVENTS:-50}
 
 usage() {
-  cat >&2 <<EOF
-Usage: $0 <profile>
+  local status=${1:-2}
+  if ((status == 0)); then exec 3>&1; else exec 3>&2; fi
+  cat >&3 <<EOF
+Usage: pixi run -e bench profile <profile>
 
 Profiles:
   flamegraph  sampled CPU profile with perf; writes an SVG flame graph
               if flamegraph.pl and stackcollapse-perf.pl are on PATH
   trace       Chrome trace of a short run (needs -DAEGIR_ENABLE_TRACE=ON)
 EOF
-  exit 2
+  exit "$status"
 }
 
 [[ $# -eq 1 ]] || usage
 
 case $1 in
+help | -h | --help)
+  usage 0
+  ;;
 flamegraph)
   perf record -F "$PROFILE_FREQ" -g --call-graph=dwarf -o perf.data -- \
     phlex -c <(jsonnet --ext-str "events=$PROFILE_EVENTS" \

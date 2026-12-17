@@ -215,8 +215,17 @@ mkdir -p coverage/html \
 
 [feature.bench.dependencies]
 hyperfine = "*"
-just = "*"
 linux-perf = "*"
+matplotlib-base = "*"
+
+# Benchmarks and profiling. The commands and their list live in
+# scripts/bench.sh and scripts/profile.sh: `pixi run -e bench bench` and
+# `pixi run -e bench profile` print them. Environment variables override their
+# defaults, e.g. `G4_EVENTS=500 pixi run -e bench bench geant4`. See
+# docs/benchmarks.md.
+[feature.bench.tasks]
+bench = { cmd = "scripts/bench.sh {{ name }}", args = [{ arg = "name", default = "help" }], depends-on = ["build"], description = "Run a benchmark from scripts/bench.sh; without a name, list them" }
+profile = { cmd = "scripts/profile.sh {{ name }}", args = [{ arg = "name", default = "help" }], depends-on = ["build"], description = "Run a profile from scripts/profile.sh; without a name, list them" }
 
 # Linting / formatting toolchain. prek orchestrates the hooks; the tools come
 # from this environment so versions are tracked in pixi.lock and run identically

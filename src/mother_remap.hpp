@@ -5,8 +5,7 @@
 // mother_remap.hpp — in-place mother-index remapping for MCParticle records
 //
 // Header-only and free of Phlex/data-model dependencies. Used by the
-// Pythia8-based generators and standalone benchmark, and ready for reuse by
-// other generator sources.
+// Pythia8-based generators, genie_reader_source, and the standalone benchmark.
 
 #pragma once
 

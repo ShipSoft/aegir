@@ -47,13 +47,34 @@
 
 namespace {
 
+// Temporarily bind an RNTupleView to a caller-owned buffer so RNTuple
+// deserialises directly into the return value without an extra deep copy, and
+// unconditionally unbind on scope exit so the view never retains a dangling
+// pointer to a destroyed local.
+class ViewBindGuard {
+ public:
+  ViewBindGuard(ROOT::RNTupleView<std::vector<SHiP::MCParticle>>& view,
+                std::vector<SHiP::MCParticle>& target)
+      : view_{view} {
+    view_.BindRawPtr(&target);
+  }
+  ~ViewBindGuard() { view_.Bind(nullptr); }
+  ViewBindGuard(ViewBindGuard const&) = delete;
+  ViewBindGuard& operator=(ViewBindGuard const&) = delete;
+  ViewBindGuard(ViewBindGuard&&) = delete;
+  ViewBindGuard& operator=(ViewBindGuard&&) = delete;
+
+ private:
+  ROOT::RNTupleView<std::vector<SHiP::MCParticle>>& view_;
+};
+
 class FileSource {
  public:
   FileSource(std::string const& input_file, std::string const& ntuple,
              std::string const& product, long skip)
-      : skip_{skip} {
-    // skip_ is cast to the unsigned ROOT::NTupleSize_t in generate(); reject a
-    // negative skip here rather than let it wrap around to a huge offset.
+      : input_file_{input_file}, skip_{skip} {
+    // skip_ is cast to the unsigned ROOT::NTupleSize_t in entry_index(); reject
+    // a negative skip here rather than let it wrap around to a huge offset.
     if (skip < 0) {
       throw std::runtime_error(
           "file_source: 'skip' must be non-negative, got " +
@@ -86,7 +107,8 @@ class FileSource {
                                ntuple + "'");
     }
     try {
-      mc_view_ = reader_->GetView<std::vector<SHiP::MCParticle>>(product);
+      mc_view_ = reader_->GetView<std::vector<SHiP::MCParticle>>(
+          product, static_cast<std::vector<SHiP::MCParticle>*>(nullptr));
     } catch (std::exception const& e) {
       throw std::runtime_error(
           "file_source: field '" + product + "' of '" + input_file +
@@ -96,11 +118,17 @@ class FileSource {
     // The event header is optional: files written before it existed have no
     // such field, and GetView would throw. Probe the descriptor first and only
     // read it back when present, so older files still replay (publishing the
-    // unweighted default header). Warn in that
-    // case, so a run that reports weight 1.0 because the input says so is
-    // distinguishable from one where the header was simply not there to read.
+    // unweighted default header). Warn in that case, so a run that reports
+    // weight 1.0 because the input says so is distinguishable from one where
+    // the header was simply not there to read.
     if (has_field("event_header")) {
-      header_view_ = reader_->GetView<SHiP::EventHeader>("event_header");
+      try {
+        header_view_ = reader_->GetView<SHiP::EventHeader>("event_header");
+      } catch (std::exception const& e) {
+        throw std::runtime_error("file_source: field 'event_header' of '" +
+                                 input_file +
+                                 "' is not a SHiP::EventHeader: " + e.what());
+      }
     } else {
       spdlog::warn(
           "file_source: '{}' has no 'event_header' field — publishing the "
@@ -108,35 +136,40 @@ class FileSource {
           input_file);
     }
     if (has_field("event_number")) {
-      event_number_view_ = reader_->GetView<std::uint64_t>("event_number");
+      try {
+        event_number_view_ = reader_->GetView<std::uint64_t>("event_number");
+      } catch (std::exception const& e) {
+        throw std::runtime_error("file_source: field 'event_number' of '" +
+                                 input_file +
+                                 "' is not a std::uint64_t: " + e.what());
+      }
     }
   }
 
   std::vector<SHiP::MCParticle> generate(phlex::data_cell_index const& id) {
-    auto const entry = static_cast<ROOT::NTupleSize_t>(id.number()) +
-                       static_cast<ROOT::NTupleSize_t>(skip_);
-    if (entry >= n_entries_) {
-      spdlog::warn("file_source: entry {} out of range (file has {})", entry,
-                   n_entries_);
-      return {};
-    }
+    auto const entry = entry_index(id);
+    require_in_range(entry);
 
     // The mc_particles and event_header providers become separate phlex nodes
     // that may run concurrently; a single RNTupleReader and its views are not
-    // thread-safe, so all reads share io_mutex_. The view returns a reference
-    // into its own buffer, so copy out while still holding the lock.
-    std::scoped_lock const lock{io_mutex_};
-    return (*mc_view_)(entry);
+    // thread-safe, so all reads share io_mutex_. Bind directly to `result` so
+    // RNTuple deserialises into the returned vector with no extra deep copy.
+    std::vector<SHiP::MCParticle> result;
+    {
+      std::scoped_lock const lock{io_mutex_};
+      if (!mc_view_) {
+        throw std::logic_error("file_source: mc_view_ not initialised");
+      }
+      ViewBindGuard const bind_guard{*mc_view_, result};
+      static_cast<void>((*mc_view_)(entry));
+    }
+    return result;
   }
 
   SHiP::EventHeader generate_header(phlex::data_cell_index const& id) {
-    auto const entry = static_cast<ROOT::NTupleSize_t>(id.number()) +
-                       static_cast<ROOT::NTupleSize_t>(skip_);
-    // Out-of-range mirrors generate()'s empty-particle fallback: publish the
-    // unweighted default rather than reading past the end.
-    if (entry >= n_entries_) {
-      return SHiP::EventHeader{};
-    }
+    auto const entry = entry_index(id);
+    require_in_range(entry);
+
     std::scoped_lock const lock{io_mutex_};
     auto header = header_view_ ? (*header_view_)(entry) : SHiP::EventHeader{};
     // Keep an id set by an earlier stage, so it always names the first.
@@ -153,6 +186,24 @@ class FileSource {
   }
 
  private:
+  [[nodiscard]] ROOT::NTupleSize_t entry_index(
+      phlex::data_cell_index const& id) const {
+    return static_cast<ROOT::NTupleSize_t>(id.number()) +
+           static_cast<ROOT::NTupleSize_t>(skip_);
+  }
+
+  void require_in_range(ROOT::NTupleSize_t entry) const {
+    if (entry >= n_entries_) {
+      throw std::runtime_error(
+          "file_source: input exhausted — the workflow requested entry " +
+          std::to_string(entry) + " but '" + input_file_ + "' holds only " +
+          std::to_string(n_entries_) +
+          " events. Reduce the driver's event count or provide a larger "
+          "file.");
+    }
+  }
+
+  std::string input_file_;
   long skip_;
   ROOT::NTupleSize_t n_entries_{0};
   // Declared before reader_, so it outlives the reader.
@@ -172,8 +223,6 @@ class FileSource {
 }  // namespace
 
 PHLEX_REGISTER_PROVIDERS(s, config) {
-  using namespace phlex;
-
   auto const input_file = config.get<std::string>("input_file");
   auto const ntuple = config.get<std::string>("ntuple", std::string{"events"});
   auto const product =
@@ -187,11 +236,14 @@ PHLEX_REGISTER_PROVIDERS(s, config) {
   // additionally guards the reader against the concurrent header provider.
   SHiP::aegir::event_header_generator header_gen{};
   if (source->has_header_fields()) {
-    header_gen = [source](data_cell_index const& id) {
+    header_gen = [source](phlex::data_cell_index const& id) {
       return source->generate_header(id);
     };
   }
   SHiP::aegir::provide_mc_particles(
-      s, [source](data_cell_index const& id) { return source->generate(id); },
-      concurrency::serial, std::move(header_gen));
+      s,
+      [source](phlex::data_cell_index const& id) {
+        return source->generate(id);
+      },
+      phlex::concurrency::serial, std::move(header_gen));
 }

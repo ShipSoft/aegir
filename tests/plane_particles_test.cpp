@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <print>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -213,6 +215,71 @@ int main() {
     threw = true;
   }
   check(threw, "a missing track is an error");
+
+  // A mother listed twice appears once.
+  std::vector<SHiP::MCParticle> const duplicate_generator{
+      generator_particle(2212, SHiP::aegir::hepmc::beam, {}),           // 0
+      generator_particle(2212, SHiP::aegir::hepmc::beam, {}),           // 1
+      generator_particle(211, SHiP::aegir::hepmc::decayed, {0, 1, 0}),  // 2
+      generator_particle(-13, final_state, {2, 2}),                     // 3
+  };
+  std::unordered_map<int, std::size_t> const duplicate_primary{{1, 3}};
+  auto const duplicate_out = SHiP::aegir::build_plane_particles(
+      {crossing(1, -13)}, find_track, duplicate_primary, duplicate_generator);
+  check(SHiP::mothers_are_populated(duplicate_out),
+        "duplicate generator mothers: mother links are consistent");
+  // Recorded primary at plane, primary at origin, pion, and two beams.
+  check(duplicate_out.size() == 5,
+        "duplicate generator mothers: every ancestor appears once");
+  auto const& duplicate_origin = duplicate_out[duplicate_out[0].mother_id];
+  check(duplicate_origin.mothers.size() == 1,
+        "duplicate generator mothers: a repeated mother is listed once");
+  auto const& duplicate_pion = duplicate_out[duplicate_origin.mother_id];
+  check(duplicate_pion.mothers.size() == 2 &&
+            duplicate_out[duplicate_pion.mothers[0]].status ==
+                SHiP::aegir::hepmc::beam &&
+            duplicate_out[duplicate_pion.mothers[1]].status ==
+                SHiP::aegir::hepmc::beam,
+        "duplicate generator mothers: distinct mothers kept in order");
+
+  // A negative, out-of-range or self-referencing mother is a broken input:
+  // dropping it would make the entry look like a root.
+  for (std::int32_t const bad : {-1, 99, 1}) {
+    std::vector<SHiP::MCParticle> const broken_generator{
+        generator_particle(2212, SHiP::aegir::hepmc::beam, {}),          // 0
+        generator_particle(211, SHiP::aegir::hepmc::decayed, {0, bad}),  // 1
+        generator_particle(-13, final_state, {1}),                       // 2
+    };
+    std::unordered_map<int, std::size_t> const broken_primary{{1, 2}};
+    bool threw_broken = false;
+    try {
+      std::ignore = SHiP::aegir::build_plane_particles(
+          {crossing(1, -13)}, find_track, broken_primary, broken_generator);
+    } catch (std::out_of_range const&) {
+      threw_broken = true;
+    }
+    check(threw_broken, "an invalid generator mother (" + std::to_string(bad) +
+                            ") is an error");
+  }
+
+  // A track with parent_id == 0 that is missing from primary_source must
+  // still fail loudly rather than silently turning into a root entry.
+  std::vector<SHiP::SimParticle> const unmapped_tracks{track(10, 0, 13)};
+  auto const find_unmapped =
+      [&unmapped_tracks](int id) -> SHiP::SimParticle const* {
+    auto const it =
+        std::ranges::find(unmapped_tracks, id, &SHiP::SimParticle::track_id);
+    return it == unmapped_tracks.end() ? nullptr : &*it;
+  };
+  bool threw_unmapped_primary = false;
+  try {
+    SHiP::aegir::build_plane_particles({crossing(10, 13)}, find_unmapped, {},
+                                       generator);
+  } catch (std::logic_error const&) {
+    threw_unmapped_primary = true;
+  }
+  check(threw_unmapped_primary,
+        "a primary track missing from primary_source is an error");
 
   if (check.failures == 0) {
     std::println("plane_particles: all checks passed");

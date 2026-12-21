@@ -11,12 +11,15 @@
 #include <SHiP/Units.hpp>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "SHiP/FieldService/FieldMap.h"
 #include "SHiP/FieldService/FieldMapIO.h"
 #include "SHiP/FieldService/IFieldSource.h"
 #include "field_resource.hpp"
@@ -27,11 +30,11 @@ namespace {
 
 namespace su = SHiP::units;
 
-std::vector<SHiP::FieldMapSource::MagnetConfig> magnetsFromConfig(
+std::vector<SHiP::FieldMapMagnet> magnetsFromConfig(
     std::vector<phlex::configuration> const& entries) {
-  std::vector<SHiP::FieldMapSource::MagnetConfig> magnets;
+  std::vector<SHiP::FieldMapMagnet> magnets;
   for (auto const& m : entries) {
-    SHiP::FieldMapSource::MagnetConfig magnet{
+    SHiP::FieldMapMagnet magnet{
         .name = m.get<std::string>("name"),
         .volume_pattern = m.get<std::string>("volume_pattern"),
         .file = m.get<std::string>("file"),
@@ -58,6 +61,19 @@ std::vector<SHiP::FieldMapSource::MagnetConfig> magnetsFromConfig(
   return magnets;
 }
 
+/// The magnets of the placement manifest `path`, a bare name being looked up
+/// in `directories`.
+std::vector<SHiP::FieldMapMagnet> magnetsFromManifest(
+    std::string const& path,
+    std::span<std::filesystem::path const> directories) {
+  auto placements =
+      SHiP::findFieldMapFile(path, directories).and_then(SHiP::readPlacements);
+  if (!placements) {
+    throw std::runtime_error("field_map_provider: " + placements.error());
+  }
+  return std::move(placements->magnets);
+}
+
 }  // namespace
 
 PHLEX_REGISTER_RESOURCES(r, config) {
@@ -69,11 +85,17 @@ PHLEX_REGISTER_RESOURCES(r, config) {
         "field_map_provider: set exactly one of 'placements' (a placement "
         "manifest) and 'magnets' (a list of magnets)");
   }
-  // A bare manifest name resolves via $SHIPFIELD_ROOT/share/field/, where
-  // the ship-field-maps package installs placements.json and its maps.
-  auto magnets = placements ? SHiP::readFieldMapPlacements(*placements).magnets
-                            : magnetsFromConfig(*entries);
+  // Bare manifest and map names are looked up in $SHIPFIELD_ROOT/share/field/,
+  // where the ship-field-maps package installs placements.json and its maps.
+  auto const directories = SHiP::fieldMapDirectoriesFromEnvironment();
+  auto const magnets = placements
+                           ? magnetsFromManifest(*placements, directories)
+                           : magnetsFromConfig(*entries);
+  auto regions = SHiP::loadFieldRegions(magnets, directories);
+  if (!regions) {
+    throw std::runtime_error("field_map_provider: " + regions.error());
+  }
 
   r.add_unlimited_resource<SHiP::aegir::FieldResource>(
-      std::make_unique<SHiP::FieldMapSource>(std::move(magnets)));
+      std::make_unique<SHiP::FieldMapSource>(std::move(*regions)));
 }

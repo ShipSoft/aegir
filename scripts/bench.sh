@@ -32,7 +32,7 @@ phlex_cmd() {
 }
 
 # The phlex commands use process substitution, so hyperfine has to run them
-# with bash rather than its default sh.
+# with bash. The first command is the reference the others are compared with.
 hf() { hyperfine --shell=bash "$@"; }
 
 usage() {
@@ -68,8 +68,7 @@ pythia8)
   hf \
     --warmup 1 \
     --min-runs 5 \
-    --reference "$standalone --events $EVENTS" \
-    --reference-name 'standalone' \
+    -n 'standalone' "$standalone --events $EVENTS" \
     -n 'phlex noop' "$(phlex_cmd pythia8_noop "events=$EVENTS")" \
     -n 'phlex mc_only' "$(phlex_cmd pythia8_only "events=$EVENTS")" \
     --export-markdown bench-pythia8.md \
@@ -88,8 +87,7 @@ phlex-io)
   hf \
     --warmup 1 \
     --min-runs 5 \
-    --reference "$(phlex_cmd pythia8_noop "events=$EVENTS")" \
-    --reference-name 'phlex noop' \
+    -n 'phlex noop' "$(phlex_cmd pythia8_noop "events=$EVENTS")" \
     -n 'phlex mc_only' "$(phlex_cmd pythia8_only "events=$EVENTS")" \
     --export-markdown bench-phlex-io.md
   ;;
@@ -119,8 +117,7 @@ geant4)
   hf \
     --warmup 1 \
     --min-runs 3 \
-    --reference "$(phlex_cmd gun_st_bench "events=$G4_EVENTS") -j 1" \
-    --reference-name 'G4 single-threaded' \
+    -n 'G4 single-threaded' "$(phlex_cmd gun_st_bench "events=$G4_EVENTS") -j 1" \
     -n "G4 multi-threaded (${G4_CONCURRENCY}T)" \
     "$(phlex_cmd gun_mt_noop "events=$G4_EVENTS" "concurrency=$G4_CONCURRENCY")" \
     --export-markdown bench-geant4.md \
@@ -130,8 +127,7 @@ geant4-io)
   hf \
     --warmup 1 \
     --min-runs 3 \
-    --reference "$(phlex_cmd gun_st_bench "events=$G4_EVENTS") -j 1" \
-    --reference-name 'G4 ST noop' \
+    -n 'G4 ST noop' "$(phlex_cmd gun_st_bench "events=$G4_EVENTS") -j 1" \
     -n 'G4 ST full' "$(phlex_cmd gun_st_full "events=$G4_EVENTS") -j 1" \
     --export-markdown bench-geant4-io.md
   ;;
@@ -149,8 +145,7 @@ gun-noop)
   hf \
     --warmup 1 \
     --min-runs 5 \
-    --reference "$(phlex_cmd gun_noop "events=$EVENTS")" \
-    --reference-name 'gun noop (no G4)' \
+    -n 'gun noop (no G4)' "$(phlex_cmd gun_noop "events=$EVENTS")" \
     -n 'gun + G4 ST noop' "$(phlex_cmd gun_st_bench "events=$G4_EVENTS") -j 1" \
     --export-markdown bench-gun-noop.md
   ;;

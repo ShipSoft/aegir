@@ -443,7 +443,7 @@ The hits are told apart from detector hits by their ids:
 | `geometry_node_id` | the plane's `id` |
 | `position`, `momentum`, `time` | at the entry point |
 | `energy_deposit` | `0` |
-| `path_length` | track length from the track's origin to the entry point, as for a `sd_mode: 'crossing'` hit. Crossing hits from aegir 0.6 and earlier give it at the end of the first step in the volume instead |
+| `path_length` | track length from the track's origin to the entry point, as for a `sd_mode: 'crossing'` hit. Crossing hits from aegir releases up to 0.6.0 give it at the end of the first step in the volume instead |
 
 In the output module's validation histograms, plane hits fill their own
 `h_plane_hit_*` histograms (hits per event, plane id, momentum, PDG code) and

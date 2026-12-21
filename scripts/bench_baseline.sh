@@ -35,7 +35,7 @@ run_cell() {
 }
 
 echo "== hyperfine wall time (build/, trace off) =="
-HF_ARGS=(--warmup 1 --min-runs 10 --export-json "$OUT/baseline_${SHA}.json"
+HF_ARGS=(--shell=bash --warmup 1 --min-runs 10 --export-json "$OUT/baseline_${SHA}.json"
          --export-markdown "$OUT/baseline_${SHA}.md")
 for t in $MATRIX; do
   cfgfile="$OUT/cfg_${EVENTS}ev_${t}t.json"

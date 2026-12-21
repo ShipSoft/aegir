@@ -213,7 +213,7 @@ mkdir -p coverage/html \
 """, depends-on = ["coverage-test"] }
 
 [feature.bench.dependencies]
-hyperfine = "*"
+hyperfine = ">=2"
 linux-perf = "*"
 matplotlib-base = "*"
 

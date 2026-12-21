@@ -54,7 +54,7 @@ Phlex TBB worker threads (N = concurrency)
   +-- Lazy init: G4WorkerRunManagerKernel per thread
   +-- simulate() builds G4Event from MCParticles
   +-- Calls G4EventManager::ProcessOneEvent()
-  +-- Collects results from thread-local storage
+  +-- Collects results from the worker's event store
 ```
 
 ### Master initialisation
@@ -85,7 +85,7 @@ Instead of `G4RunManager::BeamOn()`, the module:
    `G4VUserPrimaryGeneratorAction` involved)
 2. Sets the G4 state to `G4State_GeomClosed`
 3. Calls `G4EventManager::ProcessOneEvent(event)`
-4. Collects hits and particles from thread-local storage
+4. Collects hits and particles from the worker's event store
 
 This bypasses the G4 run loop entirely, giving the framework full control
 over event scheduling.

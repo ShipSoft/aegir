@@ -18,6 +18,7 @@
 //   - No G4VUserPrimaryGeneratorAction — events built directly from MCParticle
 
 #include <Random123/philox.h>
+#include <oneapi/tbb/enumerable_thread_specific.h>
 #include <oneapi/tbb/global_control.h>
 #include <spdlog/spdlog.h>
 
@@ -100,11 +101,9 @@ namespace {
 
 using SHiP::aegir::g4::ConfigurableDetectorConstruction;
 using SHiP::aegir::g4::EnergyCutAction;
-using SHiP::aegir::g4::find_track;
 using SHiP::aegir::g4::kMaxPreReserve;
 using SHiP::aegir::g4::kMaxTrackIndexCapacity;
 using SHiP::aegir::g4::kScoringWorldName;
-using SHiP::aegir::g4::persist_ancestry;
 using SHiP::aegir::g4::prune_to_hit_ancestry;
 using SHiP::aegir::g4::release_buffer;
 using SHiP::aegir::g4::ScoringPlaneConfig;
@@ -112,13 +111,9 @@ using SHiP::aegir::g4::ScoringShape;
 using SHiP::aegir::g4::SDMode;
 using SHiP::aegir::g4::SecondaryStackingAction;
 using SHiP::aegir::g4::take_compact;
-using SHiP::aegir::g4::tl_hits;
-using SHiP::aegir::g4::tl_lineage;
-using SHiP::aegir::g4::tl_particles;
-using SHiP::aegir::g4::tl_recorded_tracks;
-using SHiP::aegir::g4::tl_track_index;
 using SHiP::aegir::g4::TrackingAction;
 using SHiP::aegir::g4::validate_scoring_planes;
+using SHiP::aegir::g4::WorkerEventStore;
 
 // Required by G4MTRunManager::Initialize but never invoked — events are
 // built directly and passed to G4EventManager::ProcessOneEvent.
@@ -133,34 +128,39 @@ class DirectActionInit : public G4VUserActionInitialization {
   void Build() const override { SetUserAction(new StubPrimaryGenerator()); }
 };
 
-// Per-thread G4 worker kernel (leaked at shutdown — G4 singleton teardown
-// is unsafe)
-thread_local G4WorkerRunManagerKernel* tl_kernel = nullptr;
-
-// Sticky per-thread worker init error: if init_worker() throws partway
-// through, the thread's Geant4 split-class state is already half-built and
-// retrying would double-register processes/SDs. Rethrow on later calls.
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-thread_local std::exception_ptr tl_init_error;
-
-// Per-thread PDG code → G4ParticleDefinition cache
-thread_local std::unordered_map<int, G4ParticleDefinition*> tl_pdg_cache;
-
-// Moving the results out of tl_hits/tl_particles donates their buffers, so
-// without a reserve every event regrows the vectors from zero capacity.
-// Track per-thread high-water marks (capped by kMaxPreReserve so a single
-// outlier shower cannot pin oversized buffers forever) and pre-reserve to that
-// size.
-thread_local std::size_t tl_hits_hwm = 0;
-thread_local std::size_t tl_particles_hwm = 0;
+// What one thread that runs simulate() keeps between events. Geant4's worker
+// state is bound to the thread that built it, so there is one Worker per
+// thread; Geant4Sim owns them and hands each to its own thread.
+struct Worker {
+  // G4 worker kernel (leaked at shutdown — G4 singleton teardown is unsafe).
+  G4WorkerRunManagerKernel* kernel = nullptr;
+  // Sticky worker init error: if init_worker() throws partway through, the
+  // thread's Geant4 split-class state is already half-built and retrying
+  // would double-register processes/SDs. Rethrown on later calls.
+  std::exception_ptr init_error;
+  // PDG code → G4ParticleDefinition cache.
+  std::unordered_map<int, G4ParticleDefinition*> pdg_cache;
+  // Moving the results out of the store's hits/particles donates their
+  // buffers, so without a reserve every event regrows the vectors from zero
+  // capacity. Track high-water marks (capped by kMaxPreReserve so a single
+  // outlier shower cannot pin oversized buffers forever) and pre-reserve to
+  // that size.
+  std::size_t hits_hwm = 0;
+  std::size_t particles_hwm = 0;
+  // What this worker's sensitive detectors and tracking action record for
+  // the event being processed. They hold a pointer to it, so a Worker must
+  // not move once init_worker() has run.
+  WorkerEventStore store;
+};
 
 // The plane_particles of the event just processed (empty if no track was
 // marked), from the tracks a recording plane marked. `primary_sources` holds
 // the index into `particles` of each primary, in the order they were added.
 std::vector<SHiP::MCParticle> record_plane_particles(
-    G4Event const& event, std::vector<std::size_t> const& primary_sources,
+    WorkerEventStore const& store, G4Event const& event,
+    std::vector<std::size_t> const& primary_sources,
     std::vector<SHiP::MCParticle> const& particles) {
-  if (tl_recorded_tracks.empty()) {
+  if (store.recorded_tracks.empty()) {
     return {};
   }
   AEGIR_TRACE_EVENT("g4", "plane_particles");
@@ -175,7 +175,10 @@ std::vector<SHiP::MCParticle> record_plane_particles(
       primary_source.emplace(primary->GetTrackID(), primary_sources.at(n++));
     }
   }
-  return SHiP::aegir::build_plane_particles(tl_recorded_tracks, find_track,
+  auto const find_track = [&store](int track_id) {
+    return store.find_track(track_id);
+  };
+  return SHiP::aegir::build_plane_particles(store.recorded_tracks, find_track,
                                             primary_source, particles);
 }
 
@@ -404,11 +407,12 @@ class Geant4Sim {
       std::rethrow_exception(init_error_);
     }
 
-    if (tl_init_error) {
-      std::rethrow_exception(tl_init_error);
+    auto& worker = workers_.local();
+    if (worker.init_error) {
+      std::rethrow_exception(worker.init_error);
     }
-    if (!tl_kernel) {
-      init_worker();
+    if (worker.kernel == nullptr) {
+      init_worker(worker);
     }
 
     // Seed the calling worker's engine from the data-cell index so the
@@ -417,19 +421,20 @@ class Geant4Sim {
     auto const& index = particles.data_cell_index();
     seed_engine(index.hash());
 
-    tl_hits.clear();
-    tl_particles.clear();
-    tl_track_index.clear();
-    if (tl_track_index.capacity() > kMaxTrackIndexCapacity) {
-      tl_track_index.release();
+    auto& store = worker.store;
+    store.hits.clear();
+    store.particles.clear();
+    store.track_index.clear();
+    if (store.track_index.capacity() > kMaxTrackIndexCapacity) {
+      store.track_index.release();
     }
-    tl_recorded_tracks.clear();
-    tl_lineage.clear();
-    if (tl_lineage.capacity() > kMaxPreReserve) {
-      release_buffer(tl_lineage);
+    store.recorded_tracks.clear();
+    store.lineage.clear();
+    if (store.lineage.capacity() > kMaxPreReserve) {
+      release_buffer(store.lineage);
     }
-    tl_hits.reserve(tl_hits_hwm);
-    tl_particles.reserve(std::max(tl_particles_hwm, particles->size()));
+    store.hits.reserve(worker.hits_hwm);
+    store.particles.reserve(std::max(worker.particles_hwm, particles->size()));
 
     // unique_ptr so a throw from ProcessOneEvent below can't leak the event
     // (and its primary vertices/particles); G4 does not take ownership.
@@ -468,7 +473,8 @@ class Geant4Sim {
           ++not_final_state;
           continue;
         }
-        auto [it, inserted] = tl_pdg_cache.try_emplace(mc.pdg_code, nullptr);
+        auto [it, inserted] =
+            worker.pdg_cache.try_emplace(mc.pdg_code, nullptr);
         if (inserted) {
           it->second =
               G4ParticleTable::GetParticleTable()->FindParticle(mc.pdg_code);
@@ -537,32 +543,33 @@ class Geant4Sim {
     state_mgr->SetNewState(G4State_GeomClosed);
     {
       AEGIR_TRACE_EVENT("g4", "ProcessOneEvent");
-      tl_kernel->GetEventManager()->ProcessOneEvent(event.get());
+      worker.kernel->GetEventManager()->ProcessOneEvent(event.get());
     }
     state_mgr->SetNewState(G4State_GeomClosed);
 
-    // Both before keep_hit_ancestry prunes tl_particles, which would leave
-    // tl_track_index pointing at the wrong entries.
+    // Both before keep_hit_ancestry prunes the particles, which would leave
+    // the track index pointing at the wrong entries.
     auto plane_particles =
-        record_plane_particles(*event, primary_sources, *particles);
-    persist_ancestry(tl_recorded_tracks);
+        record_plane_particles(store, *event, primary_sources, *particles);
+    store.persist_ancestry();
 
     event.reset();
 
     SHiP::SimResult result;
     {
       AEGIR_TRACE_EVENT("g4", "flush_hits");
-      AEGIR_TRACE_COUNTER("g4", "hits", tl_hits.size());
-      AEGIR_TRACE_COUNTER("g4", "particles", tl_particles.size());
-      tl_hits_hwm =
-          std::min(kMaxPreReserve, std::max(tl_hits_hwm, tl_hits.size()));
-      tl_particles_hwm = std::min(
-          kMaxPreReserve, std::max(tl_particles_hwm, tl_particles.size()));
+      AEGIR_TRACE_COUNTER("g4", "hits", store.hits.size());
+      AEGIR_TRACE_COUNTER("g4", "particles", store.particles.size());
+      worker.hits_hwm = std::min(kMaxPreReserve,
+                                 std::max(worker.hits_hwm, store.hits.size()));
+      worker.particles_hwm =
+          std::min(kMaxPreReserve,
+                   std::max(worker.particles_hwm, store.particles.size()));
       if (cfg_.keep_hit_ancestry) {
-        prune_to_hit_ancestry(tl_particles, tl_hits, tl_track_index);
+        prune_to_hit_ancestry(store.particles, store.hits, store.track_index);
       }
-      result.hits = take_compact(tl_hits);
-      result.particles = take_compact(tl_particles);
+      result.hits = take_compact(store.hits);
+      result.particles = take_compact(store.particles);
     }
 
     auto const done = completed_.fetch_add(1) + 1;
@@ -710,7 +717,9 @@ class Geant4Sim {
                  cfg_.concurrency);
   }
 
-  void init_worker() {
+  // Turn the calling thread into a Geant4 worker whose detectors and
+  // tracking action record into `worker.store`.
+  void init_worker(Worker& worker) {
     try {
       AEGIR_TRACE_EVENT("g4", "init_worker");
       int const id = next_thread_id_.fetch_add(1);
@@ -746,12 +755,11 @@ class Geant4Sim {
       kernel->SetPhysics(physics_list_);
       kernel->InitializePhysics();
 
-      detector_->ConstructSDandField();
-      detector_->ConstructParallelSD();
+      detector_->construct_worker(worker.store);
 
       auto* evt_mgr = kernel->GetEventManager();
-      evt_mgr->SetUserAction(
-          new TrackingAction(cfg_.particle_ke_cut, record_particles_));
+      evt_mgr->SetUserAction(new TrackingAction(
+          worker.store, cfg_.particle_ke_cut, record_particles_));
       if (cfg_.energy_cut) {
         evt_mgr->SetUserAction(new EnergyCutAction(cfg_.energy_cut_threshold));
       }
@@ -767,15 +775,15 @@ class Geant4Sim {
       G4StateManager::GetStateManager()->SetNewState(G4State_GeomClosed);
 
       // Publish only after full initialisation succeeds, so a throw partway
-      // through never leaves a half-initialised tl_kernel.
-      tl_kernel = kernel;
+      // through never leaves a half-initialised worker.
+      worker.kernel = kernel;
 
       // Count only here, once the kernel is fully built: next_thread_id_ is
       // bumped on entry (to allocate the thread id) and would overcount a
       // worker whose init_worker threw partway through.
       built_kernels_.fetch_add(1);
     } catch (...) {
-      tl_init_error = std::current_exception();
+      worker.init_error = std::current_exception();
       throw;
     }
   }
@@ -783,6 +791,9 @@ class Geant4Sim {
   Geant4SimConfig cfg_;
   // Whether a scoring plane records particles for replay.
   bool record_particles_;
+
+  // One per thread that has run simulate(); see Worker.
+  tbb::enumerable_thread_specific<Worker> workers_;
 
   std::once_flag init_flag_;
   // Written at most once inside the call_once body, read only after the

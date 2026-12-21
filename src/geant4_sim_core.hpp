@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: LGPL-3.0-or-later
 
-// geant4_sim_core.hpp — Shared G4 user action classes and thread-local storage
+// geant4_sim_core.hpp — Shared G4 sensitive detectors and user actions
 
 #pragma once
 
@@ -35,61 +35,9 @@
 #include "plane_particles.hpp"
 #include "track_index.hpp"
 #include "units/clhep_bridge.hpp"
+#include "worker_event_store.hpp"
 
 namespace SHiP::aegir::g4 {
-
-// Thread-local storage for current event data (per G4 worker thread)
-inline thread_local std::vector<SimHit> tl_hits;
-inline thread_local std::vector<SimParticle> tl_particles;
-// Tracks a record_particles scoring plane marked for replay, with their state
-// at the crossing, in crossing order.
-inline thread_local std::vector<PlaneCrossing> tl_recorded_tracks;
-// Tracks below particle_ke_cut, kept only while a plane records particles so
-// that a recorded track's ancestry never breaks. Those in that ancestry are
-// moved to tl_particles by persist_ancestry(); the rest are dropped.
-inline thread_local std::vector<SimParticle> tl_lineage;
-// Dense track_id -> slot index into tl_particles (>= 0) or tl_lineage (<= -2).
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
-inline thread_local TrackIndex tl_track_index;
-
-// The record of a track, from tl_particles or tl_lineage; nullptr if none.
-inline SimParticle const* find_track(int track_id) {
-  auto const slot = tl_track_index.get(track_id);
-  if (TrackIndex::is_particle(slot)) {
-    return &tl_particles[TrackIndex::decode_particle(slot)];
-  }
-  if (TrackIndex::is_lineage(slot)) {
-    return &tl_lineage[TrackIndex::decode_lineage(slot)];
-  }
-  return nullptr;
-}
-
-// Write the whole ancestry of the `recorded` tracks, the tracks themselves
-// included: append each one found only in tl_lineage (below
-// particle_ke_cut) to tl_particles, so that sim_particles holds the full
-// history of every recorded track and every parent_id along it resolves. A
-// track above the cut can have a parent below it, so the walk continues
-// through tracks that are already written.
-inline void persist_ancestry(std::vector<PlaneCrossing> const& recorded) {
-  std::unordered_set<int> seen;
-  for (auto const& crossing : recorded) {
-    auto id = crossing.track_id;
-    while (id != 0 && seen.insert(id).second) {
-      auto const slot = tl_track_index.get(id);
-      if (TrackIndex::is_particle(slot)) {
-        id = tl_particles[TrackIndex::decode_particle(slot)].parent_id;
-        continue;
-      }
-      if (!TrackIndex::is_lineage(slot)) {
-        break;
-      }
-      auto const lineage_idx = TrackIndex::decode_lineage(slot);
-      tl_track_index.set_particle(id, tl_particles.size());
-      tl_particles.push_back(tl_lineage[lineage_idx]);
-      id = tl_particles.back().parent_id;
-    }
-  }
-}
 
 // Track, particle and pre-step-point kinematics of a hit, under `detector_id`
 // and `geometry_node_id`. What the node id means is up to the detector named
@@ -127,9 +75,11 @@ inline SimHit make_base_hit(G4Step const* step, std::int32_t detector_id,
 // pair, so ProcessHits reads scalar fields directly without a per-step lookup.
 class ScoringSD : public G4VSensitiveDetector {
  public:
-  ScoringSD(G4String const& name, std::int32_t detector_id, int id_depth,
+  ScoringSD(G4String const& name, WorkerEventStore& store,
+            std::int32_t detector_id, int id_depth,
             std::optional<int> untagged_copy_number)
       : G4VSensitiveDetector(name),
+        store_{&store},
         detector_id_{detector_id},
         id_depth_{id_depth},
         untagged_copy_number_{untagged_copy_number} {}
@@ -146,11 +96,12 @@ class ScoringSD : public G4VSensitiveDetector {
     SHiP::view::set_energy_deposit(hit, SHiP::aegir::clhep::energy(edep));
     SHiP::view::set_path_length(
         hit, SHiP::aegir::clhep::length(step->GetStepLength()));
-    tl_hits.push_back(hit);
+    store_->hits.push_back(hit);
     return true;
   }
 
  private:
+  WorkerEventStore* store_;  // this worker's; outlives the detector
   std::int32_t detector_id_;
   int id_depth_;
   std::optional<int> untagged_copy_number_;
@@ -182,13 +133,15 @@ class ScoringSD : public G4VSensitiveDetector {
 // deposited what is lost, hence off by default.
 //
 // Geant4 builds one sensitive detector per worker thread, so the open hits
-// are members, not thread_local.
+// are members.
 class MergedScoringSD : public G4VSensitiveDetector {
  public:
-  MergedScoringSD(G4String const& name, std::int32_t detector_id, int id_depth,
+  MergedScoringSD(G4String const& name, WorkerEventStore& store,
+                  std::int32_t detector_id, int id_depth,
                   std::optional<int> untagged_copy_number,
                   bool merge_across_tracks = false)
       : G4VSensitiveDetector(name),
+        store_{&store},
         detector_id_{detector_id},
         id_depth_{id_depth},
         untagged_copy_number_{untagged_copy_number},
@@ -205,7 +158,7 @@ class MergedScoringSD : public G4VSensitiveDetector {
                                      SHiP::aegir::clhep::energy(open.edep));
       SHiP::view::set_path_length(open.hit,
                                   SHiP::aegir::clhep::length(open.path));
-      tl_hits.push_back(open.hit);
+      store_->hits.push_back(open.hit);
     }
     clear();
   }
@@ -287,6 +240,7 @@ class MergedScoringSD : public G4VSensitiveDetector {
     double lead = 0;  // Geant4 internal units
   };
 
+  WorkerEventStore* store_;  // this worker's; outlives the detector
   std::int32_t detector_id_;
   int id_depth_;
   std::optional<int> untagged_copy_number_;
@@ -301,10 +255,12 @@ class MergedScoringSD : public G4VSensitiveDetector {
 // Matches FairShip's exitHadronAbsorber scoring behaviour.
 class CrossingSD : public G4VSensitiveDetector {
  public:
-  CrossingSD(G4String const& name, std::int32_t detector_id, int id_depth,
+  CrossingSD(G4String const& name, WorkerEventStore& store,
+             std::int32_t detector_id, int id_depth,
              std::optional<int> untagged_copy_number,
              SHiP::Energy ke_threshold = SHiP::Energy::zero())
       : G4VSensitiveDetector(name),
+        store_{&store},
         detector_id_{detector_id},
         id_depth_{id_depth},
         untagged_copy_number_{untagged_copy_number},
@@ -331,11 +287,12 @@ class CrossingSD : public G4VSensitiveDetector {
     SHiP::view::set_path_length(
         hit, SHiP::aegir::clhep::length(track->GetTrackLength() -
                                         step->GetStepLength()));
-    tl_hits.push_back(hit);
+    store_->hits.push_back(hit);
     return true;
   }
 
  private:
+  WorkerEventStore* store_;  // this worker's; outlives the detector
   std::int32_t detector_id_;
   int id_depth_;
   std::optional<int> untagged_copy_number_;
@@ -413,11 +370,13 @@ class EnergyCutAction : public G4UserSteppingAction {
 
 class TrackingAction : public G4UserTrackingAction {
  public:
-  // keep_lineage: record the tracks below particle_ke_cut in tl_lineage
+  // keep_lineage: record the tracks below particle_ke_cut in store.lineage
   // instead of dropping them, for the ancestry of recorded plane particles.
-  explicit TrackingAction(SHiP::Energy particle_ke_cut = SHiP::Energy::zero(),
+  explicit TrackingAction(WorkerEventStore& store,
+                          SHiP::Energy particle_ke_cut = SHiP::Energy::zero(),
                           bool keep_lineage = false)
-      : particle_ke_cut_{SHiP::aegir::clhep::g4(particle_ke_cut)},
+      : store_{&store},
+        particle_ke_cut_{SHiP::aegir::clhep::g4(particle_ke_cut)},
         keep_lineage_{keep_lineage} {}
 
   void PreUserTrackingAction(const G4Track* track) override {
@@ -427,7 +386,7 @@ class TrackingAction : public G4UserTrackingAction {
     // track keeps its creation-time state (and PostUserTrackingAction updates
     // its endpoint to the final stop); a track skipped below particle_ke_cut
     // without keep_lineage is not recorded and is re-evaluated on resume.
-    if (tl_track_index.contains(track_id)) {
+    if (store_->track_index.contains(track_id)) {
       return;
     }
 
@@ -454,28 +413,29 @@ class TrackingAction : public G4UserTrackingAction {
     p.creator_process = creator ? creator->GetProcessSubType() : 0;
 
     if (to_lineage) {
-      tl_track_index.set_lineage(track_id, tl_lineage.size());
-      tl_lineage.push_back(p);
+      store_->track_index.set_lineage(track_id, store_->lineage.size());
+      store_->lineage.push_back(p);
     } else {
-      tl_track_index.set_particle(track_id, tl_particles.size());
-      tl_particles.push_back(p);
+      store_->track_index.set_particle(track_id, store_->particles.size());
+      store_->particles.push_back(p);
     }
   }
 
   void PostUserTrackingAction(const G4Track* track) override {
-    auto const slot = tl_track_index.get(track->GetTrackID());
+    auto const slot = store_->track_index.get(track->GetTrackID());
     if (slot == TrackIndex::kUnrecorded) {
       return;
     }
     auto& target = TrackIndex::is_particle(slot)
-                       ? tl_particles[TrackIndex::decode_particle(slot)]
-                       : tl_lineage[TrackIndex::decode_lineage(slot)];
+                       ? store_->particles[TrackIndex::decode_particle(slot)]
+                       : store_->lineage[TrackIndex::decode_lineage(slot)];
     SHiP::view::set_endpoint(
         target, SHiP::aegir::clhep::position(track->GetPosition()));
   }
 
  private:
-  double particle_ke_cut_;  // Geant4 internal units
+  WorkerEventStore* store_;  // this worker's; outlives the action
+  double particle_ke_cut_;   // Geant4 internal units
   bool keep_lineage_;
 };
 

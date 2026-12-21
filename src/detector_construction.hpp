@@ -59,10 +59,10 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
   // placement.
   bool merge_across_tracks_;
   // The sensitive volumes and their ids, matched once in Construct() and
-  // read by every thread's ConstructSDandField.
+  // read by every thread's construct_worker.
   SensitiveVolumeIds sensitive_;
   // Field regions and their matched logical volumes, matched once in
-  // Construct() and read by every thread's ConstructSDandField.
+  // Construct() and read by every thread's construct_worker.
   struct MatchedFieldRegion {
     std::shared_ptr<SHiP::IFieldEvaluator> field;
     std::vector<G4LogicalVolume*> volumes;
@@ -302,14 +302,14 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     auto* world = source_->construct();
 
     // Create the configured production-cut regions here, not in
-    // ConstructSDandField: G4Region is a split class, so regions must be
+    // construct_worker: G4Region is a split class, so regions must be
     // created on the process's single geometry-creating thread — this one —
-    // while ConstructSDandField runs on worker threads (#80). Construct()
+    // while construct_worker runs on worker threads (#80). Construct()
     // is also the canonical Geant4 place: the regions exist before any
     // worker builds its per-region physics tables.
     create_regions();
 
-    // Here rather than in ConstructSDandField, which runs once per worker
+    // Here rather than in construct_worker, which runs once per worker
     // thread: the geometry is the same for all of them, so match and check
     // it once. check_sensitive_volumes() comes first, so that an entry
     // labelling no volume fails with its own message, before the id checks.
@@ -321,7 +321,12 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     return world;
   }
 
-  void ConstructSDandField() override {
+  // Build this worker's sensitive detectors, which record into `store`, and
+  // its field managers. Called once on every thread that tracks, in place of
+  // Geant4's ConstructSDandField() and ConstructParallelSD() hooks: those
+  // take no arguments, so they could not hand the detectors their store, and
+  // are left as the base class's no-ops.
+  void construct_worker(WorkerEventStore& store) {
     // Construct() matched and checked the sensitive volumes and field regions
     // before any worker thread runs this; nothing here can fail.
     // Create one SD per unique (detector_id, id_depth) pair so ProcessHits
@@ -333,18 +338,19 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
         if (sd_mode_ == SDMode::crossing) {
           sd = new CrossingSD(
               std::format("CrossingSD_{}_{}", ids.detector_id, ids.id_depth),
-              ids.detector_id, ids.id_depth, sensitive_.untagged_copy_number,
-              ke_threshold_);
+              store, ids.detector_id, ids.id_depth,
+              sensitive_.untagged_copy_number, ke_threshold_);
         } else if (sd_mode_ == SDMode::merged) {
           sd = new MergedScoringSD(std::format("MergedScoringSD_{}_{}",
                                                ids.detector_id, ids.id_depth),
-                                   ids.detector_id, ids.id_depth,
+                                   store, ids.detector_id, ids.id_depth,
                                    sensitive_.untagged_copy_number,
                                    merge_across_tracks_);
         } else {
           sd = new ScoringSD(
               std::format("ScoringSD_{}_{}", ids.detector_id, ids.id_depth),
-              ids.detector_id, ids.id_depth, sensitive_.untagged_copy_number);
+              store, ids.detector_id, ids.id_depth,
+              sensitive_.untagged_copy_number);
         }
         G4SDManager::GetSDMpointer()->AddNewDetector(sd);
       }
@@ -363,6 +369,10 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
       for (auto* lv : fr.volumes) {
         lv->SetFieldManager(fmgr, /*forceToAllDaughters=*/true);
       }
+    }
+
+    if (scoring_world_ != nullptr) {
+      scoring_world_->construct_sd(store);
     }
   }
 };

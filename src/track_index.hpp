@@ -23,7 +23,7 @@ namespace SHiP::aegir::g4 {
 /// tens of megabytes in TLS or SimResult buffers for the rest of the run.
 inline constexpr std::size_t kMaxPreReserve = 65536;
 inline constexpr std::size_t kMinOversizedCapacity = 256;
-/// Cap for tl_track_index (4 MiB with 32-bit slots): large enough that
+/// Cap for a worker's track index (4 MiB with 32-bit slots): large enough that
 /// shower-heavy events with hundreds of thousands of secondary track IDs do not
 /// thrash-free on every event, while still bounding extreme outliers.
 inline constexpr std::size_t kMaxTrackIndexCapacity = std::size_t{1} << 20U;
@@ -61,8 +61,8 @@ template <typename T>
 /// per-track hash-node allocations and frees across events. Each 32-bit slot
 /// encodes:
 ///   - `kUnrecorded` (-1) : not recorded
-///   - `>= 0`             : index into `tl_particles` (up to INT32_MAX)
-///   - `<= -2`            : index into `tl_lineage`, decoded as `-(slot + 2)`
+///   - `>= 0`             : index into the particles (up to INT32_MAX)
+///   - `<= -2`            : index into the lineage, decoded as `-(slot + 2)`
 ///                          (up to INT32_MAX - 1)
 class TrackIndex {
  public:

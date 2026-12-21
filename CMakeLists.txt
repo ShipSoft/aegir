@@ -516,3 +516,13 @@ target_include_directories(
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 add_test(NAME track_index COMMAND track_index_test)
+
+# What a Geant4 worker records for an event, on hand-built events without
+# Geant4.
+add_executable(worker_event_store_test tests/worker_event_store_test.cpp)
+target_link_libraries(worker_event_store_test PRIVATE SHiP::DataModel)
+target_include_directories(
+    worker_event_store_test
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+add_test(NAME worker_event_store COMMAND worker_event_store_test)

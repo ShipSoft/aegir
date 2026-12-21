@@ -7,9 +7,8 @@
 # - geometry_gdml_provider rejects a missing GDML file at registration time
 #   instead of letting G4GDMLParser::Read abort via G4Exception (SIGABRT).
 # - geometry_geomodel_provider rejects a bad subdirectory path even when a file
-#   with the same basename exists in CWD, both when SHIPGEOMETRY_ROOT is unset
-#   and when it is empty, and reports the candidate path when SHIPGEOMETRY_ROOT
-#   points to a nonexistent directory.
+#   with the same basename exists in CWD or under $SHIPGEOMETRY_ROOT, and a bare
+#   file name that is in neither place.
 set -uo pipefail
 
 workdir=$(mktemp -d)
@@ -65,10 +64,12 @@ expect_clean_failure "gdml_missing" "$rc" "$out" \
   "geometry_gdml_provider: cannot use GDML file" \
   "$workdir/nonexistent.gdml"
 
-# 2. geometry_geomodel_provider: bad_dir/ship_geometry.db must NOT silently
-# fall back to ./ship_geometry.db when SHIPGEOMETRY_ROOT is unset or empty.
-touch "$workdir/ship_geometry.db"
-cat >"$workdir/geomodel_bad.json" <<'EOF'
+# 2. geometry_geomodel_provider: SHiP::resolveGeometryDbPath looks only bare
+# file names up under $SHIPGEOMETRY_ROOT/share/geometry, so
+# bad_dir/ship_geometry.db must not fall back to a file of the same name there
+# or in CWD.
+geomodel_config() {
+  cat <<EOF
 {
   "stage": "simulation",
   "driver": {
@@ -78,30 +79,38 @@ cat >"$workdir/geomodel_bad.json" <<'EOF'
   "resources": {
     "geometry": {
       "cpp": "geometry_geomodel_provider",
-      "db_file": "bad_dir/ship_geometry.db"
+      "db_file": "$1"
     }
   }
 }
 EOF
+}
+geomodel_config "bad_dir/ship_geometry.db" >"$workdir/geomodel_bad_dir.json"
+geomodel_config "missing.db" >"$workdir/geomodel_missing.json"
 
-out=$(cd "$workdir" && env -u SHIPGEOMETRY_ROOT phlex -c "$workdir/geomodel_bad.json" 2>&1)
+touch "$workdir/ship_geometry.db"
+geometry_root="$workdir/geometry_root"
+mkdir -p "$geometry_root/share/geometry"
+touch "$geometry_root/share/geometry/ship_geometry.db"
+
+out=$(cd "$workdir" && env -u SHIPGEOMETRY_ROOT phlex -c geomodel_bad_dir.json 2>&1)
 rc=$?
 expect_clean_failure "geomodel_root_unset" "$rc" "$out" \
-  "Cannot locate geometry DB 'bad_dir/ship_geometry.db'" \
-  "SHIPGEOMETRY_ROOT is unset or empty"
+  "Cannot locate geometry database 'bad_dir/ship_geometry.db'"
 
-out=$(cd "$workdir" && SHIPGEOMETRY_ROOT="" phlex -c "$workdir/geomodel_bad.json" 2>&1)
+out=$(cd "$workdir" && SHIPGEOMETRY_ROOT="" phlex -c geomodel_bad_dir.json 2>&1)
 rc=$?
 expect_clean_failure "geomodel_root_empty" "$rc" "$out" \
-  "Cannot locate geometry DB 'bad_dir/ship_geometry.db'" \
-  "SHIPGEOMETRY_ROOT is unset or empty"
+  "Cannot locate geometry database 'bad_dir/ship_geometry.db'"
 
-bogus_root="$workdir/no_such_geometry_root"
-expected_candidate="$bogus_root/share/geometry/ship_geometry.db"
-out=$(cd "$workdir" && SHIPGEOMETRY_ROOT="$bogus_root" phlex -c "$workdir/geomodel_bad.json" 2>&1)
+out=$(cd "$workdir" && SHIPGEOMETRY_ROOT="$geometry_root" phlex -c geomodel_bad_dir.json 2>&1)
 rc=$?
-expect_clean_failure "geomodel_root_missing" "$rc" "$out" \
-  "Cannot locate geometry DB 'bad_dir/ship_geometry.db'" \
-  "$expected_candidate"
+expect_clean_failure "geomodel_bad_dir" "$rc" "$out" \
+  "Cannot locate geometry database 'bad_dir/ship_geometry.db'"
+
+out=$(cd "$workdir" && SHIPGEOMETRY_ROOT="$geometry_root" phlex -c geomodel_missing.json 2>&1)
+rc=$?
+expect_clean_failure "geomodel_missing" "$rc" "$out" \
+  "Cannot locate geometry database 'missing.db'"
 
 echo "geometry provider validation checks passed"

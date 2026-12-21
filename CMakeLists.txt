@@ -311,6 +311,13 @@ add_test(
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/physics_list_failure.sh
 )
 
+# Radioactive decay: with radioactive_decay: false, no decays after 1 ms, and
+# everything else unchanged.
+add_test(
+    NAME radioactive_decay
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/radioactive_decay.sh
+)
+
 # Geometry provider path validation: missing GDML files fail cleanly at config
 # time, and GeoModel DB fallback only consults SHIPGEOMETRY_ROOT when set and
 # non-empty.

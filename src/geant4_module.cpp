@@ -928,9 +928,8 @@ SDMode parse_sd_mode(std::string const& sd_mode_str) {
   if (sd_mode_str == "crossing") {
     return SDMode::crossing;
   }
-  throw std::invalid_argument(
-      "geant4_module: unknown sd_mode '" + sd_mode_str +
-      "' (expected 'scoring', 'merged' or 'crossing')");
+  throw std::invalid_argument("geant4_module: unknown sd_mode '" + sd_mode_str +
+                              "' (expected 'scoring', 'merged' or 'crossing')");
 }
 
 void validate_config(Geant4SimConfig const& cfg) {

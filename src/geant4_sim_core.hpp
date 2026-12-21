@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <G4HadronicProcessType.hh>
 #include <G4LogicalVolume.hh>
 #include <G4Step.hh>
 #include <G4StepPoint.hh>
@@ -23,6 +24,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -327,26 +330,51 @@ class CrossingSD : public G4VSensitiveDetector {
 // shower start below a threshold of a few hundred MeV, so this is where the
 // energy cut saves its time. Primaries are left to EnergyCutAction, which
 // stops them after their first step, so that every primary is recorded.
-class EnergyCutStackingAction : public G4UserStackingAction {
+//
+// It also drops the products of radioactive decays later than `latest_decay`.
+// Geant4's own ways to do that change other physics: removing
+// G4RadioactiveDecayPhysics lets atomic de-excitation respect the production
+// cuts again, and with G4HadronicParameters' time threshold, isomers that live
+// longer than the threshold decay at once instead of not at all.
+class SecondaryStackingAction : public G4UserStackingAction {
  public:
-  explicit EnergyCutStackingAction(SHiP::Energy ke_threshold)
-      : ke_threshold_{SHiP::aegir::clhep::g4(ke_threshold)} {}
+  // Without a value, the respective cut is off.
+  SecondaryStackingAction(std::optional<SHiP::Energy> ke_threshold,
+                          std::optional<SHiP::Time> latest_decay) {
+    if (ke_threshold) {
+      ke_threshold_ = SHiP::aegir::clhep::g4(*ke_threshold);
+    }
+    if (latest_decay) {
+      latest_decay_ = SHiP::aegir::clhep::g4(*latest_decay);
+    }
+  }
 
   G4ClassificationOfNewTrack ClassifyNewTrack(const G4Track* track) override {
-    if (track->GetParentID() != 0 &&
-        track->GetKineticEnergy() < ke_threshold_) {
+    if (track->GetParentID() == 0) {
+      return fUrgent;
+    }
+    if (track->GetKineticEnergy() < ke_threshold_) {
       return fKill;
+    }
+    if (track->GetGlobalTime() > latest_decay_) {
+      auto const* creator = track->GetCreatorProcess();
+      if (creator != nullptr &&
+          creator->GetProcessSubType() == fRadioactiveDecay) {
+        return fKill;
+      }
     }
     return fUrgent;
   }
 
  private:
-  double ke_threshold_;  // Geant4 internal units
+  // Geant4 internal units
+  double ke_threshold_ = 0.0;
+  double latest_decay_ = std::numeric_limits<double>::infinity();
 };
 
 // Kills tracks that fall below the kinetic energy threshold while they are
 // tracked. It runs after each step, so on its own it would still give every
-// track one step; EnergyCutStackingAction stops the secondaries that start
+// track one step; SecondaryStackingAction stops the secondaries that start
 // below the threshold before that.
 class EnergyCutAction : public G4UserSteppingAction {
  public:

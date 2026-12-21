@@ -65,6 +65,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -98,7 +99,6 @@ namespace {
 
 using SHiP::aegir::g4::ConfigurableDetectorConstruction;
 using SHiP::aegir::g4::EnergyCutAction;
-using SHiP::aegir::g4::EnergyCutStackingAction;
 using SHiP::aegir::g4::find_track;
 using SHiP::aegir::g4::kScoringWorldName;
 using SHiP::aegir::g4::persist_ancestry;
@@ -106,6 +106,7 @@ using SHiP::aegir::g4::prune_to_hit_ancestry;
 using SHiP::aegir::g4::ScoringPlaneConfig;
 using SHiP::aegir::g4::ScoringShape;
 using SHiP::aegir::g4::SDMode;
+using SHiP::aegir::g4::SecondaryStackingAction;
 using SHiP::aegir::g4::tl_hits;
 using SHiP::aegir::g4::tl_lineage;
 using SHiP::aegir::g4::tl_lineage_map;
@@ -171,6 +172,11 @@ std::vector<SHiP::MCParticle> record_plane_particles(
 // physics.
 constexpr char const* kDefaultPhysicsList = "FTFP_BERT_HP_EMZ";
 
+// With radioactive_decay: false, the time up to which radioactive decays are
+// still simulated. The beta decays that matter take longer, while short-lived
+// isomers decay sooner and belong to the event.
+constexpr SHiP::Time kLatestDecay = 1.0e6 * SHiP::units::ns;
+
 struct Geant4SimConfig {
   std::string physics_list = kDefaultPhysicsList;
   // Muon-pair production by photons (γ → μ⁺μ⁻) and by positron
@@ -184,6 +190,10 @@ struct Geant4SimConfig {
   // a 0.5 GeV energy cut, and about half with a cut of 5 to 20 GeV. Off, the
   // excited nucleus goes straight to evaporation. On in Geant4 and FairShip.
   bool pre_equilibrium = true;
+  // Radioactive decay of the nuclei left by hadronic interactions. Their
+  // decay products can leave hits minutes to hours after the event. On in the
+  // high-precision (_HP) lists, and so in FairShip.
+  bool radioactive_decay = true;
   double mumu_prod_factor = 1.0;
   int verbosity = 0;
   int concurrency = 1;
@@ -674,8 +684,12 @@ class Geant4Sim {
         new TrackingAction(cfg_.particle_ke_cut, record_particles_));
     if (cfg_.energy_cut) {
       evt_mgr->SetUserAction(new EnergyCutAction(cfg_.energy_cut_threshold));
-      evt_mgr->SetUserAction(
-          new EnergyCutStackingAction(cfg_.energy_cut_threshold));
+    }
+    if (cfg_.energy_cut || !cfg_.radioactive_decay) {
+      evt_mgr->SetUserAction(new SecondaryStackingAction(
+          cfg_.energy_cut ? std::optional{cfg_.energy_cut_threshold}
+                          : std::nullopt,
+          cfg_.radioactive_decay ? std::nullopt : std::optional{kLatestDecay}));
     }
 
     tl_kernel->RunInitialization();
@@ -899,6 +913,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
       .gamma_to_mumu = gamma_to_mumu,
       .positron_to_mumu = positron_to_mumu,
       .pre_equilibrium = config.get<bool>("pre_equilibrium", true),
+      .radioactive_decay = config.get<bool>("radioactive_decay", true),
       .mumu_prod_factor = mumu_prod_factor,
       .verbosity = config.get<int>("verbosity", 0),
       .concurrency = config.get<int>("concurrency", int{active_parallelism}),

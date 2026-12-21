@@ -31,8 +31,7 @@
 //
 // Needs the GeoModel geometry DB (pixi run build_geometry, see README).
 local lib = import 'lib.libsonnet';
-function(infile, events, kind='background', first_entry=0, project_to_z=null,
-         seed=null, ecut=0.5, scoring_planes=null) {
+function(infile, events, kind='background', first_entry=0, project_to_z=null, seed=null, ecut=0.5, scoring_planes=null) {
   local presets = { beam: lib.p42_beam, background: lib.p42_background },
   assert std.objectHas(presets, kind) : "kind must be 'beam' or 'background'",
   local default_planes = {

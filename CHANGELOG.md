@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+
+## Unreleased
+### Features
+
+- Add support to TTree sources in count entries
+
 ## [0.6.0] - 2026-11-27
 
 ### Features

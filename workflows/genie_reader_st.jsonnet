@@ -19,6 +19,6 @@ function(file='genie_events.rootracker.root', events=null, skip=0) lib.with_run_
   },
   modules: {
     geant4: lib.geant4,
-    output: lib.full_output('genie_reader_st_output.root', 'genie_reader_st_validation.root', events),
+    output: lib.full_output('genie_reader_st_output.root', 'genie_reader_st_validation.root'),
   },
 })

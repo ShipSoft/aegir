@@ -13,6 +13,9 @@
 // generate_layers; the source adds `skip` (its `first_entry`) to find the
 // entry.
 //
+// An empty file runs no events, with a warning; a `skip` past the end of a
+// file that has entries is an error.
+//
 // Configuration keys read here: `skip` (default 0) and `events` (optional).
 
 #pragma once
@@ -44,6 +47,12 @@ namespace SHiP::aegir {
   if (cap && *cap <= 0) {
     throw std::runtime_error(driver + ": 'events' must be positive, got " +
                              std::to_string(*cap));
+  }
+  // An empty file is a normal outcome of an earlier stage that drops empty
+  // events, so it runs no events rather than failing the job.
+  if (entries == 0) {
+    spdlog::warn("{}: '{}' has no entries; running no events", driver, file);
+    return 0;
   }
   if (skip >= entries) {
     throw std::runtime_error(driver + ": 'skip' is " + std::to_string(skip) +

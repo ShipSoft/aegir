@@ -37,6 +37,6 @@ function(infile, simout='eventcalc_sim.root', histo='eventcalc_val.root', events
   },
   modules: {
     geant4: lib.geant4,
-    output: lib.full_output(simout, histo, events),
+    output: lib.full_output(simout, histo),
   },
 })

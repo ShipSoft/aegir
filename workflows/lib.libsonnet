@@ -271,7 +271,14 @@
   // Pass `events`, the same total given to lib.driver, so the provenance record
   // records how many events were requested and readers can tell a complete
   // file from one whose job stopped early. Without it the record stores null.
+  // Jobs driven by file_input, genie_input or eventcalc_input leave it null:
+  // their driver decides the total from the input file, and passing their
+  // `events` cap would make a short last chunk look like a job that stopped
+  // early. For them, the input's entry count is the reference.
+  //
+  // Both writers recreate their file, so the two paths must differ.
   mc_only_output(rntuple_file, histo_file, events=null):: {
+    assert rntuple_file != histo_file : 'the RNTuple and histogram files must differ, one would overwrite the other',
     cpp: 'sim_output_module',
     mode: 'mc_only',
     rntuple_file: rntuple_file,
@@ -280,6 +287,7 @@
   },
 
   full_output(rntuple_file, histo_file, events=null):: {
+    assert rntuple_file != histo_file : 'the RNTuple and histogram files must differ, one would overwrite the other',
     cpp: 'sim_output_module',
     mode: 'full',
     rntuple_file: rntuple_file,

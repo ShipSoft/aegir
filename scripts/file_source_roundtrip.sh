@@ -37,7 +37,7 @@ function(infile, simout, histo, skip=0, events=null, product='mc_particles') {
   stage: lib.stage,
   driver: input.driver,
   sources: { input: input.source },
-  modules: { output: lib.mc_only_output(simout, histo, events) },
+  modules: { output: lib.mc_only_output(simout, histo) },
 }
 EOF
 

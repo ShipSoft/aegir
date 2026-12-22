@@ -14,6 +14,6 @@ function(infile, simout='eventcalc_mc.root', histo='eventcalc_mc_val.root', even
     eventcalc: input.source,
   },
   modules: {
-    output: lib.mc_only_output(simout, histo, events),
+    output: lib.mc_only_output(simout, histo),
   },
 })

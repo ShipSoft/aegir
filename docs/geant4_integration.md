@@ -594,10 +594,14 @@ The second stage needs no event count. Its driver, `rntuple_entries`, opens
 the input file and runs one event per entry, from `skip` (default 0) to the
 end of the file. Give `events` to stop earlier: a batch job that splits a
 file into chunks of `events` entries passes `skip` as a multiple of it, and
-the last chunk simply has fewer events. A `skip` past the end of the file
-stops the job with an error. `lib.file_input(infile, product, skip, events)`
-builds the driver and the `file_source` block together, so both always read
-the same file from the same entry.
+the last chunk simply has fewer events. An empty input file, which the first
+stage writes when no event reached the plane, runs no events. A `skip` past
+the end of a file that has entries stops the job with an error.
+`lib.file_input(infile, product, skip, events)` builds the driver and the
+`file_source` block together, so both always read the same file from the
+same entry. The output's provenance record leaves `n_events_requested` empty
+(null) for these jobs, because the driver, not the workflow, decides how many
+events run; compare the events processed with the input's entries instead.
 
 The second stage's geometry must not contain the killing plane: the replayed
 particles start on its surface and would be stopped at once.

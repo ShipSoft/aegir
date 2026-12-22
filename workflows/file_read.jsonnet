@@ -28,6 +28,6 @@ function(infile, simout='file_read.root', histo='file_read_validation.root', eve
       cpp: 'geant4_module',
       verbosity: 0,
     },
-    output: lib.full_output(simout, histo, events),
+    output: lib.full_output(simout, histo),
   },
 }

@@ -17,11 +17,11 @@
 namespace SHiP::aegir {
 
 // Project a simulation SimParticle onto an MCParticle at its production point,
-// with status final_state and no mothers; mother links are the caller's, since
-// SimParticle::parent_id is a track id, not an index into the output vector.
-// SimParticle::energy is kinetic while MCParticle::energy is total; recover the
-// total energy from |p|c and the kinetic energy without needing a PDG mass
-// table: E_total = ((|p|c)^2 + E_kin^2) / (2 E_kin), from
+// with status final_state, its weight and no mothers; mother links are the
+// caller's, since SimParticle::parent_id is a track id, not an index into the
+// output vector. SimParticle::energy is kinetic while MCParticle::energy is
+// total; recover the total energy from |p|c and the kinetic energy without
+// needing a PDG mass table: E_total = ((|p|c)^2 + E_kin^2) / (2 E_kin), from
 // mc^2 = ((|p|c)^2 - E_kin^2) / (2 E_kin) and E_total = E_kin + mc^2.
 inline SHiP::MCParticle to_mc_particle(SHiP::SimParticle const& sp) {
   namespace su = SHiP::units;
@@ -38,6 +38,7 @@ inline SHiP::MCParticle to_mc_particle(SHiP::SimParticle const& sp) {
                                  : pc);
   mc.time = sp.time;
   mc.status = hepmc::final_state;
+  mc.weight = sp.weight;
   return mc;
 }
 

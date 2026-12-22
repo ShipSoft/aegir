@@ -423,6 +423,7 @@ class TrackingAction : public G4UserTrackingAction {
     p.track_id = track->GetTrackID();
     p.parent_id = track->GetParentID();
     p.pdg_code = track->GetDefinition()->GetPDGEncoding();
+    p.weight = track->GetWeight();
 
     SHiP::view::set_vertex(p,
                            SHiP::aegir::clhep::position(track->GetPosition()));

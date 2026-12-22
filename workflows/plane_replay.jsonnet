@@ -12,8 +12,8 @@
 //
 // Top-level arguments (--tla-code / --tla-str):
 //   infile  output of the earlier run (--tla-str)
-//   events  number of events to replay, at most the entries in infile:
-//           python3 scripts/count_entries.py <infile>
+//   events  replay at most this many events (default: every entry of infile
+//           from skip on)
 //   skip    first entry to replay (default 0)
 //   seed    seeds Geant4, for reproducible batch jobs; without it each run
 //           draws its own (logged at startup)
@@ -21,27 +21,22 @@
 //
 // Needs the GeoModel geometry DB (pixi run build_geometry, see README).
 local lib = import 'lib.libsonnet';
-function(infile, events, skip=0, seed=null, ecut=0.5) lib.with_run_info({
-  local job = lib.events(events),
+function(infile, events=null, skip=0, seed=null, ecut=0.5) lib.with_run_info({
+  local input = lib.file_input(infile, 'plane_particles', skip, events),
   stage: lib.stage,
-  driver: job.driver,
+  driver: input.driver,
   resources: {
     field: lib.null_field,
     geometry: lib.geomodel_geometry,
   },
   sources: {
-    input: {
-      cpp: 'file_source',
-      input_file: infile,
-      product: 'plane_particles',
-      skip: skip,
-    },
+    input: input.source,
   },
   modules: {
     geant4: lib.geant4_crossing {
       ke_threshold: ecut,
       [if seed != null then 'seed']: seed,
     },
-    output: job.full_output('plane_replay.root', 'plane_replay_validation.root'),
+    output: lib.full_output('plane_replay.root', 'plane_replay_validation.root', events),
   },
 })

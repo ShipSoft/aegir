@@ -66,8 +66,7 @@ python simulate.py --llp HNL --mixing-pattern "1 0 0" \
 ## Running
 
 The driver's event count must match the number of decays in the file, so the
-count is read out first — the same pattern `file_source` uses (see
-[count_entries.py](../scripts/count_entries.py)):
+count is read out first:
 
 ```bash
 n=$(pixi run count_eventcalc_events HNL_1.000e+00_1.000e-01_data.dat)

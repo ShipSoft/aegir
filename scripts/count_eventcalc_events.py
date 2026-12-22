@@ -7,7 +7,7 @@
 
 Lets you drive eventcalc_source over a whole file without knowing the event
 count up front: use the printed number as the `events` total of the workflow,
-exactly as count_entries.py does for RNTuple input, e.g.
+e.g.
 
     n=$(pixi run count_eventcalc_events HNL_1.0_0.1_data.dat)
     phlex -c <(jsonnet --ext-str events="$n" --ext-str infile=HNL_1.0_0.1_data.dat \\

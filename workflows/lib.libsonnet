@@ -16,6 +16,29 @@
     },
   },
 
+  // Reading events from an RNTuple written by an earlier job: the driver and
+  // the source block, both from the same file and skip. The driver counts the
+  // file's entries, so the job runs from entry `skip` to the end of the file,
+  // or `events` events if that is fewer.
+  //   local input = lib.file_input('in.root', 'plane_particles');
+  //   { driver: input.driver, sources: { input: input.source } }
+  file_input(infile, product='mc_particles', skip=0, events=null, ntuple='events'):: {
+    driver:: {
+      cpp: 'rntuple_entries',
+      input_file: infile,
+      ntuple: ntuple,
+      skip: skip,
+      [if events != null then 'events']: events,
+    },
+    source:: {
+      cpp: 'file_source',
+      input_file: infile,
+      ntuple: ntuple,
+      product: product,
+      skip: skip,
+    },
+  },
+
   // ── resources ──────────────────────────────────────────────────────────
   // The field and the geometry go in a workflow's top-level `resources`
   // table. Phlex builds them once, before any module loads.

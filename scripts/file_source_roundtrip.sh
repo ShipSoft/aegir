@@ -5,52 +5,46 @@
 
 # file_source round-trip: write an RNTuple of MCParticles, then read it back
 # through file_source + Geant4 and check that
-#   - count_entries.py reports the written event count (the read-all helper),
-#   - reading the whole file processes every event,
-#   - the `skip` offset starts at the requested entry and processes exactly the
-#     requested number of events, serving the correct entries,
+#   - without an event count, the rntuple_entries driver reads the whole file,
+#   - the `skip` offset starts at the requested entry and reads to the end of
+#     the file, or exactly `events` events when given, serving the correct
+#     entries,
+#   - asking for more events than the file has left reads only those left,
+#   - a `skip` past the end of the file fails clearly,
 #   - a `product` naming a field the file does not have, or one that does not
 #     hold MCParticles, fails clearly.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scripts/test_helpers.sh
+source "$here/test_helpers.sh"
 workflows="$here/../workflows"
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 
 n=8       # events written to the input file
-skip=3    # offset for the second read
-nread=5   # events processed in the offset read (n - skip)
+skip=3    # offset for the offset reads
+nread=2   # events requested in the capped offset read (fewer than n - skip)
 
-# A read workflow with a parameterised skip, so the offset can be exercised
-# (the committed file_read.jsonnet fixes skip to 0). This reads the file back
-# and re-writes the MCParticles (mc_only), exercising file_source without
+# A read workflow that reads the file back and re-writes the MCParticles
+# (mc_only), exercising file_source and the rntuple_entries driver without
 # depending on Geant4/geometry/field, so the check is fast and deterministic.
 cat >"$workdir/read.jsonnet" <<'EOF'
-local n_events = std.parseInt(std.extVar('events'));
-{
-  stage: 'simulation',
-  driver: { cpp: 'generate_layers', layers: { event: { total: n_events } } },
-  sources: {
-    input: {
-      cpp: 'file_source',
-      input_file: std.extVar('infile'),
-      product: 'mc_particles',
-      skip: std.parseInt(std.extVar('skip')),
-    },
-  },
-  modules: {
-    output: {
-      cpp: 'sim_output_module',
-      mode: 'mc_only',
-      rntuple_file: std.extVar('simout'),
-      n_events_requested: n_events,
-      histo_file: std.extVar('histo'),
-    },
-  },
+local lib = import 'lib.libsonnet';
+function(infile, simout, histo, skip=0, events=null, product='mc_particles') {
+  local input = lib.file_input(infile, product, skip, events),
+  stage: lib.stage,
+  driver: input.driver,
+  sources: { input: input.source },
+  modules: { output: lib.mc_only_output(simout, histo, events) },
 }
 EOF
+
+# Run read.jsonnet; the arguments are its jsonnet top-level arguments.
+read_back() {
+  phlex -c <(jsonnet -J "$workflows" "$@" "$workdir/read.jsonnet")
+}
 
 # Check the offset read served exactly the input entries [skip, skip+N). The
 # parallel RNTuple writer emits entries in completion order, not event order, so
@@ -105,34 +99,40 @@ phlex -c <(jsonnet \
   --ext-str histofile="$workdir/input_hist.root" \
   "$workflows/file_write_mc.jsonnet")
 
-# 2. The count helper reports the written event count (drives read-all).
-count=$(python3 "$here/count_entries.py" "$workdir/input.root")
-[ "$count" = "$n" ] || { echo "count_entries: expected $n, got $count"; exit 1; }
-
-# 3. Read the whole file back (mc_only); every event is processed.
-phlex -c <(jsonnet \
-  --ext-str events="$count" \
-  --ext-str infile="$workdir/input.root" \
-  --ext-str skip=0 \
-  --ext-str simout="$workdir/sim_all.root" \
-  --ext-str histo="$workdir/valid_all.root" \
-  "$workdir/read.jsonnet")
-got=$(python3 "$here/count_entries.py" "$workdir/sim_all.root")
+# 2. Without an event count the driver reads the whole file.
+read_back --tla-str infile="$workdir/input.root" \
+  --tla-str simout="$workdir/sim_all.root" --tla-str histo="$workdir/valid_all.root"
+got=$(rntuple_entries "$workdir/sim_all.root")
 [ "$got" = "$n" ] || { echo "read-all: expected $n events, got $got"; exit 1; }
 
-# 4. Read from an offset; exactly nread events, starting at entry `skip`.
-phlex -c <(jsonnet \
-  --ext-str events="$nread" \
-  --ext-str infile="$workdir/input.root" \
-  --ext-str skip="$skip" \
-  --ext-str simout="$workdir/sim_skip.root" \
-  --ext-str histo="$workdir/valid_skip.root" \
-  "$workdir/read.jsonnet")
-got=$(python3 "$here/count_entries.py" "$workdir/sim_skip.root")
-[ "$got" = "$nread" ] || { echo "offset read: expected $nread events, got $got"; exit 1; }
+# 3. From an offset without a count: the entries from `skip` to the end, and
+#    the right ones.
+read_back --tla-str infile="$workdir/input.root" --tla-code skip="$skip" \
+  --tla-str simout="$workdir/sim_tail.root" --tla-str histo="$workdir/valid_tail.root"
+got=$(rntuple_entries "$workdir/sim_tail.root")
+[ "$got" = "$((n - skip))" ] || {
+  echo "offset read to the end: expected $((n - skip)) events, got $got"
+  exit 1
+}
+python3 "$workdir/check_offset.py" "$workdir/sim_tail.root" "$workdir/input.root" "$skip"
 
-# 5. The offset read served the correct entries.
+# 4. From an offset with a count: exactly nread events from `skip` on.
+read_back --tla-str infile="$workdir/input.root" --tla-code skip="$skip" \
+  --tla-code events="$nread" \
+  --tla-str simout="$workdir/sim_skip.root" --tla-str histo="$workdir/valid_skip.root"
+got=$(rntuple_entries "$workdir/sim_skip.root")
+[ "$got" = "$nread" ] || { echo "offset read: expected $nread events, got $got"; exit 1; }
 python3 "$workdir/check_offset.py" "$workdir/sim_skip.root" "$workdir/input.root" "$skip"
+
+# 5. Asking for more events than are left reads only those left.
+read_back --tla-str infile="$workdir/input.root" --tla-code skip="$skip" \
+  --tla-code events="$n" \
+  --tla-str simout="$workdir/sim_over.root" --tla-str histo="$workdir/valid_over.root"
+got=$(rntuple_entries "$workdir/sim_over.root")
+[ "$got" = "$((n - skip))" ] || {
+  echo "over-long read: expected $((n - skip)) events, got $got"
+  exit 1
+}
 
 # Assert a full-simulation RNTuple actually tracked the file's primaries, i.e.
 # the sim_particles field is non-empty across events (os._exit dodges a PyROOT
@@ -155,42 +155,42 @@ EOF
 # 6. Re-simulate the MC file through Geant4 (the file-driven particle gun): every
 #    event is processed and the primaries are tracked (non-empty sim_particles).
 phlex -c <(jsonnet \
-  --ext-str events="$n" \
-  --ext-str infile="$workdir/input.root" \
-  --ext-str simout="$workdir/g4_mc.root" \
-  --ext-str histo="$workdir/g4_mc_valid.root" \
+  --tla-str infile="$workdir/input.root" \
+  --tla-str simout="$workdir/g4_mc.root" \
+  --tla-str histo="$workdir/g4_mc_valid.root" \
   "$workflows/file_read.jsonnet")
-got=$(python3 "$here/count_entries.py" "$workdir/g4_mc.root")
+got=$(rntuple_entries "$workdir/g4_mc.root")
 [ "$got" = "$n" ] || { echo "geant4 mc read: expected $n events, got $got"; exit 1; }
 python3 "$workdir/check_nonempty.py" "$workdir/g4_mc.root" sim_particles SimParticle
 
-# 7. A product the input does not have, or one that does not hold
-#    MCParticles, stops the job with a clear message instead of ROOT's own
-#    error. sim_particles is simulation output; plane_particles replaces
-#    replaying it (see docs/geant4_integration.md).
-expect_bad_product() {
-  local product=$1 infile=$2 message=$3 out
-  sed "s/product: 'mc_particles'/product: '$product'/" "$workdir/read.jsonnet" \
-    >"$workdir/read_$product.jsonnet"
-  if out=$(phlex -c <(jsonnet \
-    --ext-str events=1 --ext-str skip=0 \
-    --ext-str infile="$infile" \
-    --ext-str simout="$workdir/bad_$product.root" \
-    --ext-str histo="$workdir/bad_${product}_valid.root" \
-    "$workdir/read_$product.jsonnet") 2>&1); then
-    echo "product '$product': the job should have failed"
+# 7. Bad configurations stop the job with a clear message instead of ROOT's
+#    own error: a `skip` past the end of the file, a product the input does
+#    not have, and one that does not hold MCParticles. sim_particles is
+#    simulation output; plane_particles replaces replaying it (see
+#    docs/geant4_integration.md). The remaining arguments go to read.jsonnet.
+expect_failure() {
+  local name=$1 message=$2 out
+  shift 2
+  if out=$(read_back --tla-str simout="$workdir/bad_$name.root" \
+    --tla-str histo="$workdir/bad_${name}_valid.root" "$@" 2>&1); then
+    echo "$name: the job should have failed"
     exit 1
   fi
   grep -qF "$message" <<<"$out" || {
-    echo "product '$product': unexpected error"
+    echo "$name: unexpected error"
     echo "$out"
     exit 1
   }
 }
-expect_bad_product no_such_field "$workdir/input.root" \
-  "has no field 'no_such_field'"
-expect_bad_product sim_particles "$workdir/g4_mc.root" \
-  "field 'sim_particles' of '$workdir/g4_mc.root' is not a std::vector<SHiP::MCParticle>"
+expect_failure skip_past_end \
+  "'skip' is $n but '$workdir/input.root' has only $n entries" \
+  --tla-str infile="$workdir/input.root" --tla-code skip="$n"
+expect_failure no_such_field "has no field 'no_such_field'" \
+  --tla-str infile="$workdir/input.root" --tla-str product=no_such_field
+expect_failure sim_particles \
+  "field 'sim_particles' of '$workdir/g4_mc.root' is not a std::vector<SHiP::MCParticle>" \
+  --tla-str infile="$workdir/g4_mc.root" --tla-str product=sim_particles
 
-echo "file_source round-trip passed: count helper, read-all, skip offset,"
-echo "Geant4 re-simulation and the bad product errors all correct"
+echo "file_source round-trip passed: read-all, skip offset with and without a"
+echo "count, over-long count, Geant4 re-simulation and the bad configuration"
+echo "errors all correct"

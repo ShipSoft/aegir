@@ -92,7 +92,8 @@ python3 "$check" "$workdir/kept.root" "$n" "$n" "$n"
 run filter "$workdir/dropped.root" --ext-str pdg=14
 python3 "$check" "$workdir/dropped.root" "$n" "$n" 0
 
-# The whole configuration, the seed it sets, an external file and the PoT.
+# The whole configuration, the seed it sets (and a negative one it leaves
+# out), an external file and the PoT.
 echo "stand-in geometry" >"$workdir/geometry.db"
 cat >"$workdir/recorded.jsonnet" <<'EOF2'
 local lib = import 'lib.libsonnet';
@@ -100,7 +101,8 @@ local job = lib.events(std.parseInt(std.extVar('events')));
 lib.with_run_info({
   stage: lib.stage,
   driver: job.driver,
-  sources: { gun: lib.gun { seed: 4242 } },
+  // A negative seed is left out of the record; the rest is still written.
+  sources: { gun: lib.gun { seed: 4242, spare_seed: -1 } },
   modules: {
     output: job.mc_only_output(std.extVar('outfile'), std.extVar('outfile') + '.histo.root') {
       external_files: { geometry: std.extVar('geometry') },

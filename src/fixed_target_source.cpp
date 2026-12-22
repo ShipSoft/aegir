@@ -58,6 +58,15 @@ class FixedTargetSource {
           std::to_string(target_z) +
           " with target_a = " + std::to_string(target_a));
     }
+    auto const finite = [](SHiP::Length l) {
+      return std::isfinite(l.numerical_value_in(su::mm));
+    };
+    if (!finite(interaction_length) || !finite(target_z_start) ||
+        !finite(target_z_end)) {
+      throw std::invalid_argument(
+          "fixed_target_source: interaction_length, target_z_start and "
+          "target_z_end must be finite");
+    }
     if (!(interaction_length > SHiP::Length::zero())) {
       throw std::invalid_argument(
           "fixed_target_source: interaction_length must be > 0");

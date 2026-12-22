@@ -128,7 +128,11 @@ expect_bench_fail bench_zero_energy "--beam-energy must be > 0" --beam-energy 0
 expect_bench_fail bench_bad_process "rejected setting" --events 1 --warmup 0 --process NoSuchProcess:invalid
 
 out=$("$bench" --events 4 --warmup 2 --threads 2 --fairship 2>&1)
-if ! grep -q "PythiaParallel (2 threads):" <<<"$out" || ! grep -q "particles:" <<<"$out"; then
+# Read the counts from the parallel block only: the serial blocks print the
+# same labels.
+parallel=$(sed -n '/^PythiaParallel (2 threads):$/,/^$/p' <<<"$out")
+if ! grep -Eq '^  events: +4$' <<<"$parallel" ||
+  ! grep -Eq '^  particles: +[1-9][0-9]*$' <<<"$parallel"; then
   echo "FAIL [bench_parallel_fairship]: unexpected output" >&2
   echo "$out" >&2
   exit 1

@@ -2,13 +2,13 @@ version: 7
 platforms:
 - name: linux-64
   virtual-packages:
-  - __unix=0=0
+  - __unix=0
   - __linux=4.18
   - __glibc=2.28
   - __archspec=0=x86_64
 - name: linux-aarch64
   virtual-packages:
-  - __unix=0=0
+  - __unix=0
   - __linux=4.18
   - __glibc=2.28
   - __archspec=0=aarch64
@@ -66,6 +66,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/double-conversion-3.4.0-hd2095e1_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-5.0.1-h19c2612_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-5.0.1.80-hf414acd_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-devel-5.0.1.100-h2fbfb1f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/elfutils-0.197-h499e081_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/epoxy-1.5.10-h7cc23a3_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/expat-2.11.0-hd2095e1_0.conda
@@ -83,9 +84,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gdk-pixbuf-2.44.8-he37c42e_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/geant4-11.5.0-qt_e9fb815_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/geant4-qt-mutex-11.5.0-qt_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.33.0-h36a9998_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.33.0-he0857f0_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-tools-6.33.0-h9b844ef_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.34.0-h36a9998_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.34.0-h2e2a41d_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-1.0-h0e23cf9_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-tools-1.0-h3f4dcc1_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/giflib-6.1.3-hebe6cf0_2.conda
@@ -422,13 +422,14 @@ environments:
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-g4-0.6.1-h6d5a8d1_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-mapio-0.6.1-h6d5a8d1_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-tools-0.6.1-h1cbadff_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-core-0.7.0-h054f974_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-g4-0.7.0-h0f6bb5d_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/mp-units-2.5.0-h1c7f545_6.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/phlex-0.4.3-np2py314hf358981_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/root-6.42.00-py314h3cfba22_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/root_base-6.42.00-cxx23_h90bb38c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipdatamodel-0.7.0-h536c456_0.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.3.0-h1c7f545_1.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometryservice-0.6.0-h054f974_6.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.4.0-h1c7f545_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-ci-metrics-0.1.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-field-maps-0.1.1-h4616a5c_0.conda
@@ -480,6 +481,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/double-conversion-3.4.0-h4154aff_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-5.0.1-hbf0d46f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-5.0.1.100-h9a8c16c_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-devel-5.0.1.100-h1afb6ea_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/elfutils-0.197-h589ae21_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/epoxy-1.5.10-h5bc82ec_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/expat-2.11.0-h4154aff_0.conda
@@ -497,9 +499,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gdk-pixbuf-2.44.8-h1aafd37_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geant4-11.5.0-qt_ed7e185_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geant4-qt-mutex-11.5.0-qt_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.33.0-h2f8b558_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.33.0-hdc48dda_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-tools-6.33.0-h1d275ab_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.34.0-h7661776_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.34.0-h8c819f0_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-1.0-hfb3de9a_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-tools-1.0-h386774b_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/giflib-6.1.3-h29ee22c_2.conda
@@ -836,13 +837,14 @@ environments:
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-g4-0.6.1-hc935666_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-mapio-0.6.1-hc935666_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-tools-0.6.1-h298fa52_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-core-0.7.0-h1e6e18b_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-g4-0.7.0-h2f70d0b_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/mp-units-2.5.0-h300e7cd_6.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/phlex-0.4.3-np2py314ha034b51_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/root-6.42.00-py314hc28bdfa_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/root_base-6.42.00-cxx23_hd69d2a1_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipdatamodel-0.7.0-h1fb7882_0.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.3.0-h300e7cd_1.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometryservice-0.6.0-h1e6e18b_6.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.4.0-h300e7cd_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-ci-metrics-0.1.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-field-maps-0.1.1-h4616a5c_0.conda
@@ -897,6 +899,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/double-conversion-3.4.0-hd2095e1_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-5.0.1-h19c2612_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-5.0.1.80-hf414acd_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-devel-5.0.1.100-h2fbfb1f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/epoxy-1.5.10-h7cc23a3_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/expat-2.11.0-hd2095e1_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/fastjet-cxx-3.5.3-h4dbf13b_0.conda
@@ -912,9 +915,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gdk-pixbuf-2.44.8-he37c42e_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/geant4-11.5.0-qt_e9fb815_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/geant4-qt-mutex-11.5.0-qt_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.33.0-h36a9998_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.33.0-he0857f0_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-tools-6.33.0-h9b844ef_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.34.0-h36a9998_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.34.0-h2e2a41d_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-1.0-h0e23cf9_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-tools-1.0-h3f4dcc1_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/giflib-6.1.3-hebe6cf0_2.conda
@@ -1235,13 +1237,14 @@ environments:
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-g4-0.6.1-h6d5a8d1_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-mapio-0.6.1-h6d5a8d1_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-tools-0.6.1-h1cbadff_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-core-0.7.0-h054f974_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-g4-0.7.0-h0f6bb5d_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/mp-units-2.5.0-h1c7f545_6.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/phlex-0.4.3-np2py314hf358981_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/root-6.42.00-py314h3cfba22_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/root_base-6.42.00-cxx23_h90bb38c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipdatamodel-0.7.0-h536c456_0.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.3.0-h1c7f545_1.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometryservice-0.6.0-h054f974_6.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.4.0-h1c7f545_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-ci-metrics-0.1.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-field-maps-0.1.1-h4616a5c_0.conda
@@ -1290,6 +1293,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/double-conversion-3.4.0-h4154aff_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-5.0.1-hbf0d46f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-5.0.1.100-h9a8c16c_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-devel-5.0.1.100-h1afb6ea_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/epoxy-1.5.10-h5bc82ec_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/expat-2.11.0-h4154aff_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/fastjet-cxx-3.5.3-h45ce4d5_0.conda
@@ -1305,9 +1309,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gdk-pixbuf-2.44.8-h1aafd37_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geant4-11.5.0-qt_ed7e185_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geant4-qt-mutex-11.5.0-qt_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.33.0-h2f8b558_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.33.0-hdc48dda_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-tools-6.33.0-h1d275ab_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.34.0-h7661776_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.34.0-h8c819f0_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-1.0-hfb3de9a_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-tools-1.0-h386774b_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/giflib-6.1.3-h29ee22c_2.conda
@@ -1628,13 +1631,14 @@ environments:
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-g4-0.6.1-hc935666_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-mapio-0.6.1-hc935666_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-tools-0.6.1-h298fa52_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-core-0.7.0-h1e6e18b_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-g4-0.7.0-h2f70d0b_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/mp-units-2.5.0-h300e7cd_6.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/phlex-0.4.3-np2py314ha034b51_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/root-6.42.00-py314hc28bdfa_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/root_base-6.42.00-cxx23_hd69d2a1_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipdatamodel-0.7.0-h1fb7882_0.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.3.0-h300e7cd_1.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometryservice-0.6.0-h1e6e18b_6.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.4.0-h300e7cd_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-ci-metrics-0.1.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-field-maps-0.1.1-h4616a5c_0.conda
@@ -1689,6 +1693,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/double-conversion-3.4.0-hd2095e1_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-5.0.1-h19c2612_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-5.0.1.80-hf414acd_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-devel-5.0.1.100-h2fbfb1f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/epoxy-1.5.10-h7cc23a3_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/expat-2.11.0-hd2095e1_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/fastjet-cxx-3.5.3-h4dbf13b_0.conda
@@ -1704,9 +1709,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gdk-pixbuf-2.44.8-he37c42e_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/geant4-11.5.0-qt_e9fb815_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/geant4-qt-mutex-11.5.0-qt_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.33.0-h36a9998_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.33.0-he0857f0_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-tools-6.33.0-h9b844ef_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.34.0-h36a9998_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.34.0-h2e2a41d_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-1.0-h0e23cf9_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-tools-1.0-h3f4dcc1_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/giflib-6.1.3-hebe6cf0_2.conda
@@ -2023,13 +2027,14 @@ environments:
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-g4-0.6.1-h6d5a8d1_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-mapio-0.6.1-h6d5a8d1_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-tools-0.6.1-h1cbadff_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-core-0.7.0-h054f974_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-g4-0.7.0-h0f6bb5d_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/mp-units-2.5.0-h1c7f545_6.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/phlex-0.4.3-np2py314hf358981_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/root-6.42.00-py314h3cfba22_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/root_base-6.42.00-cxx23_h90bb38c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipdatamodel-0.7.0-h536c456_0.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.3.0-h1c7f545_1.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometryservice-0.6.0-h054f974_6.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.4.0-h1c7f545_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-ci-metrics-0.1.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-field-maps-0.1.1-h4616a5c_0.conda
@@ -2078,6 +2083,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/double-conversion-3.4.0-h4154aff_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-5.0.1-hbf0d46f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-5.0.1.100-h9a8c16c_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-devel-5.0.1.100-h1afb6ea_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/epoxy-1.5.10-h5bc82ec_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/expat-2.11.0-h4154aff_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/fastjet-cxx-3.5.3-h45ce4d5_0.conda
@@ -2093,9 +2099,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gdk-pixbuf-2.44.8-h1aafd37_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geant4-11.5.0-qt_ed7e185_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geant4-qt-mutex-11.5.0-qt_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.33.0-h2f8b558_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.33.0-hdc48dda_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-tools-6.33.0-h1d275ab_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.34.0-h7661776_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.34.0-h8c819f0_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-1.0-hfb3de9a_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-tools-1.0-h386774b_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/giflib-6.1.3-h29ee22c_2.conda
@@ -2412,13 +2417,14 @@ environments:
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-g4-0.6.1-hc935666_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-mapio-0.6.1-hc935666_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-tools-0.6.1-h298fa52_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-core-0.7.0-h1e6e18b_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-g4-0.7.0-h2f70d0b_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/mp-units-2.5.0-h300e7cd_6.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/phlex-0.4.3-np2py314ha034b51_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/root-6.42.00-py314hc28bdfa_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/root_base-6.42.00-cxx23_hd69d2a1_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipdatamodel-0.7.0-h1fb7882_0.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.3.0-h300e7cd_1.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometryservice-0.6.0-h1e6e18b_6.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.4.0-h300e7cd_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-ci-metrics-0.1.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-field-maps-0.1.1-h4616a5c_0.conda
@@ -2477,6 +2483,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/double-conversion-3.4.0-hd2095e1_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-5.0.1-h19c2612_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-5.0.1.80-hf414acd_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-devel-5.0.1.100-h2fbfb1f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/epoxy-1.5.10-h7cc23a3_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/expat-2.11.0-hd2095e1_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/fastjet-cxx-3.5.3-h4dbf13b_0.conda
@@ -2492,9 +2499,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gdk-pixbuf-2.44.8-he37c42e_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/geant4-11.5.0-qt_e9fb815_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/geant4-qt-mutex-11.5.0-qt_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.33.0-h36a9998_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.33.0-he0857f0_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-tools-6.33.0-h9b844ef_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.34.0-h36a9998_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.34.0-h2e2a41d_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-1.0-h0e23cf9_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-tools-1.0-h3f4dcc1_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-64/giflib-6.1.3-hebe6cf0_2.conda
@@ -2818,13 +2824,14 @@ environments:
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-g4-0.6.1-h6d5a8d1_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-mapio-0.6.1-h6d5a8d1_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/field-service-tools-0.6.1-h1cbadff_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-core-0.7.0-h054f974_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-g4-0.7.0-h0f6bb5d_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/mp-units-2.5.0-h1c7f545_6.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/phlex-0.4.3-np2py314hf358981_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/root-6.42.00-py314h3cfba22_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/root_base-6.42.00-cxx23_h90bb38c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipdatamodel-0.7.0-h536c456_0.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.3.0-h1c7f545_1.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometryservice-0.6.0-h054f974_6.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.4.0-h1c7f545_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-ci-metrics-0.1.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-field-maps-0.1.1-h4616a5c_0.conda
@@ -2877,6 +2884,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/double-conversion-3.4.0-h4154aff_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-5.0.1-hbf0d46f_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-5.0.1.100-h9a8c16c_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-devel-5.0.1.100-h1afb6ea_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/epoxy-1.5.10-h5bc82ec_3.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/expat-2.11.0-h4154aff_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/fastjet-cxx-3.5.3-h45ce4d5_0.conda
@@ -2892,9 +2900,8 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gdk-pixbuf-2.44.8-h1aafd37_4.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geant4-11.5.0-qt_ed7e185_0.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geant4-qt-mutex-11.5.0-qt_0.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.33.0-h2f8b558_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.33.0-hdc48dda_3.conda
-      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-tools-6.33.0-h1d275ab_3.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.34.0-h7661776_1.conda
+      - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.34.0-h8c819f0_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-1.0-hfb3de9a_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-tools-1.0-h386774b_1.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/giflib-6.1.3-h29ee22c_2.conda
@@ -3218,13 +3225,14 @@ environments:
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-g4-0.6.1-hc935666_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-mapio-0.6.1-hc935666_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-tools-0.6.1-h298fa52_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-core-0.7.0-h1e6e18b_0.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-g4-0.7.0-h2f70d0b_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/mp-units-2.5.0-h300e7cd_6.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/phlex-0.4.3-np2py314ha034b51_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/root-6.42.00-py314hc28bdfa_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/root_base-6.42.00-cxx23_hd69d2a1_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipdatamodel-0.7.0-h1fb7882_0.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.3.0-h300e7cd_1.conda
-      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometryservice-0.6.0-h1e6e18b_6.conda
+      - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.4.0-h300e7cd_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-ci-metrics-0.1.0-pyh4616a5c_0.conda
       - conda: https://prefix.dev/ship-experiment/stable/noarch/ship-field-maps-0.1.1-h4616a5c_0.conda
@@ -4054,6 +4062,22 @@ packages:
   run_exports: {}
   size: 13466
   timestamp: 1788951264833
+- conda: https://conda.anaconda.org/conda-forge/linux-64/eigen-abi-devel-5.0.1.100-h2fbfb1f_3.conda
+  sha256: 88f00e4a9ebc12c1e50ff01b4cb222e849fdf441f6c66ea21f1d342a7418f052
+  md5: 92580ea494143fba52f47ef3e726fdbc
+  depends:
+  - eigen >=5.0.1,<5.0.2.0a0
+  - eigen-abi >=5.0.1.80,<5.0.1.81.0a0
+  constrains:
+  - x86_64-microarch-level >=1,<3
+  license: MPL-2.0
+  license_family: MOZILLA
+  purls: []
+  run_exports:
+    weak:
+    - eigen-abi >=5.0.1.80,<5.0.1.81.0a0
+  size: 14683
+  timestamp: 1788951264833
 - conda: https://conda.anaconda.org/conda-forge/linux-64/elfutils-0.197-h499e081_1.conda
   sha256: 3fe45b987ed20b4345d750454d6369c7128656b037deab70b9860910d287e6fc
   md5: d147b06f0e65810f071d826afc70814c
@@ -4358,62 +4382,38 @@ packages:
   run_exports: {}
   size: 12204
   timestamp: 1796588637048
-- conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.33.0-h36a9998_3.conda
-  sha256: eb58adf93feefa7fb5e402bc3a332a3da378151b7afc3cee8b4e127d23d1e4a5
-  md5: 62c1335fea13d315b09c2be853bcee57
+- conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-core-6.34.0-h36a9998_1.conda
+  sha256: b67c2c319cf2a8dc8d6e86deeeccc33be3cd6132988d1c83062a4ba34ba67887
+  md5: f53d6c62473ba9e7b55c2847aff7bfee
   depends:
   - __glibc >=2.17,<3.0.a0
   - libstdcxx >=15
   - libgcc >=15
   - libsqlite >=3.55.0,<4.0a0
   license: Apache-2.0
-  license_family: APACHE
   purls: []
   run_exports:
     weak:
-    - geomodel-core >=6.33.0,<6.34.0a0
-  size: 988140
-  timestamp: 1797114511542
-- conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.33.0-he0857f0_3.conda
-  sha256: f2b1431559e052c915f11db9b0efb35d0d546a7b91d6efecb1cdacf5ba3bee43
-  md5: 9d35173b4b87440612f9cfd9e5d073fc
+    - geomodel-core >=6.34.0,<6.35.0a0
+  size: 960128
+  timestamp: 1797873578813
+- conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-g4-6.34.0-h2e2a41d_1.conda
+  sha256: 3eaf5f07d268632338c562e15d57d7e7d371564d7951d76bdc75fc8de5909e49
+  md5: ccd8cfccad62d87b31cbd0fc805d7e23
   depends:
   - __glibc >=2.17,<3.0.a0
   - libstdcxx >=15
   - libgcc >=15
-  - clhep >=2.4.7.2,<2.4.7.3.0a0
-  - libfreetype >=2.15.0
-  - libfreetype6 >=2.15.0
-  - geomodel-core >=6.33.0,<6.34.0a0
   - geant4 >=11.5.0,<11.5.1.0a0
+  - geomodel-core >=6.34.0,<6.35.0a0
+  - clhep >=2.4.7.2,<2.4.7.3.0a0
   license: Apache-2.0
-  license_family: APACHE
   purls: []
   run_exports:
     weak:
-    - geomodel-g4 >=6.33.0,<6.34.0a0
-  size: 123831
-  timestamp: 1797114511542
-- conda: https://conda.anaconda.org/conda-forge/linux-64/geomodel-tools-6.33.0-h9b844ef_3.conda
-  sha256: d303b52664de251706feca2ee4b6fc104ef8ecfe6f5c5d5be1b5925bc915a1dc
-  md5: bfeb627f149d5e4de90f024680bc929b
-  depends:
-  - nlohmann_json >=3.12.0,<4.0a0
-  - __glibc >=2.17,<3.0.a0
-  - libstdcxx >=15
-  - libgcc >=15
-  - xerces-c >=3.3.0,<3.4.0a0
-  - geomodel-core >=6.33.0,<6.34.0a0
-  - libsqlite >=3.55.0,<4.0a0
-  - libzlib >=1.3.2,<2.0a0
-  license: Apache-2.0
-  license_family: APACHE
-  purls: []
-  run_exports:
-    weak:
-    - geomodel-tools >=6.33.0,<6.34.0a0
-  size: 2276500
-  timestamp: 1797114511542
+    - geomodel-g4 >=6.34.0,<6.35.0a0
+  size: 124729
+  timestamp: 1797873578813
 - conda: https://conda.anaconda.org/conda-forge/linux-64/gettext-1.0-h0e23cf9_1.conda
   sha256: af35dca39ae914512e4ed060891d41c767faf9addcb08e6d69922d85f47ca007
   md5: 76769773c7560283f7e3288201e505a9
@@ -7114,7 +7114,8 @@ packages:
   constrains:
   - __glibc >=2.17
   license: MIT
-  purls: []
+  purls:
+  - pkg:pypi/ruff?source=compressed-mapping
   run_exports: {}
   size: 8987701
   timestamp: 1797593789413
@@ -8714,6 +8715,20 @@ packages:
   run_exports: {}
   size: 13465
   timestamp: 1788951263297
+- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/eigen-abi-devel-5.0.1.100-h1afb6ea_3.conda
+  sha256: 36e969c0147056968b5ca3458ad1f61110845d583060f730008c7d3280386eb0
+  md5: 9b59a68d3e57b2946af2c853104ca6c1
+  depends:
+  - eigen >=5.0.1,<5.0.2.0a0
+  - eigen-abi >=5.0.1.100,<5.0.1.101.0a0
+  license: MPL-2.0
+  license_family: MOZILLA
+  purls: []
+  run_exports:
+    weak:
+    - eigen-abi >=5.0.1.100,<5.0.1.101.0a0
+  size: 14651
+  timestamp: 1788951263297
 - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/elfutils-0.197-h589ae21_1.conda
   sha256: 30c787b8d210948954c4c2015095579ec0e62f102b3979a16a352dd6d81e7a79
   md5: 0b7429fa598fb0a7078517fa3d987d87
@@ -9006,59 +9021,36 @@ packages:
   run_exports: {}
   size: 12210
   timestamp: 1796588631230
-- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.33.0-h2f8b558_3.conda
-  sha256: 90ae9a20b31fccabb8ec619b768edb64ed7ae2142ff8ac297261c8fcdcdd3380
-  md5: 54d144cef9d48fdd83b4a095f1998d64
+- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-core-6.34.0-h7661776_1.conda
+  sha256: ca956df24a9239b8afc0c642e1b5ee5a15154cbe246ec8ccacbe2606cda7befc
+  md5: cf35df3ab1e27f7c5fdda03af53280ab
   depends:
   - libstdcxx >=15
   - libgcc >=15
   - libsqlite >=3.55.0,<4.0a0
   license: Apache-2.0
-  license_family: APACHE
   purls: []
   run_exports:
     weak:
-    - geomodel-core >=6.33.0,<6.34.0a0
-  size: 937714
-  timestamp: 1797114535000
-- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.33.0-hdc48dda_3.conda
-  sha256: d52b016d87d1e7855455720f028a7cb3e61c82799d854274f3bf7cc43d29c338
-  md5: 4be4c84e5d6e7cdfbae987464ed35368
+    - geomodel-core >=6.34.0,<6.35.0a0
+  size: 902692
+  timestamp: 1797873574423
+- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-g4-6.34.0-h8c819f0_1.conda
+  sha256: f4f3e856b812f7c316b2e36a0a4ee74fb5235bfffddf79f884b4c11c93471cf1
+  md5: 9c19f913b22154c756682568fe634a7b
   depends:
   - libstdcxx >=15
   - libgcc >=15
-  - geomodel-core >=6.33.0,<6.34.0a0
-  - libfreetype >=2.15.0
-  - libfreetype6 >=2.15.0
+  - geomodel-core >=6.34.0,<6.35.0a0
   - geant4 >=11.5.0,<11.5.1.0a0
   - clhep >=2.4.7.2,<2.4.7.3.0a0
   license: Apache-2.0
-  license_family: APACHE
   purls: []
   run_exports:
     weak:
-    - geomodel-g4 >=6.33.0,<6.34.0a0
-  size: 119795
-  timestamp: 1797114524331
-- conda: https://conda.anaconda.org/conda-forge/linux-aarch64/geomodel-tools-6.33.0-h1d275ab_3.conda
-  sha256: 7c0019e5ea510af6245f41711ec1eb1b08e1ff4c86018cd932e1689931e2082e
-  md5: c00cab3ff538467da6f2eb9335671940
-  depends:
-  - nlohmann_json >=3.12.0,<4.0a0
-  - libstdcxx >=15
-  - libgcc >=15
-  - xerces-c >=3.3.0,<3.4.0a0
-  - geomodel-core >=6.33.0,<6.34.0a0
-  - libzlib >=1.3.2,<2.0a0
-  - libsqlite >=3.55.0,<4.0a0
-  license: Apache-2.0
-  license_family: APACHE
-  purls: []
-  run_exports:
-    weak:
-    - geomodel-tools >=6.33.0,<6.34.0a0
-  size: 2183536
-  timestamp: 1797114535000
+    - geomodel-g4 >=6.34.0,<6.35.0a0
+  size: 120672
+  timestamp: 1797873574005
 - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/gettext-1.0-hfb3de9a_1.conda
   sha256: 442f25e307eaef39b1bf14bb7658a44702cbbe9bab7858ed1a657fce1d4d9d95
   md5: 4b2ee44e95eb1aed2f45cfa98a9759f4
@@ -14477,7 +14469,7 @@ packages:
   license: MIT
   license_family: MIT
   purls:
-  - pkg:pypi/termcolor?source=hash-mapping
+  - pkg:pypi/termcolor?source=compressed-mapping
   run_exports: {}
   size: 18258
   timestamp: 1796992864918
@@ -14724,6 +14716,44 @@ packages:
   run_exports: {}
   size: 217267
   timestamp: 1797863008137
+- conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-core-0.7.0-h054f974_0.conda
+  sha256: 1e0235ee94412967dfc006e3e53d9c8aa93b9cf2a49ee9645706485da642558f
+  md5: 77711ad8919627d70d0b4fc341c7036e
+  depends:
+  - geomodel-core
+  - eigen-abi-devel
+  - __glibc >=2.17,<3.0.a0
+  - libstdcxx >=15
+  - libgcc >=15
+  - geomodel-core >=6.34.0,<6.35.0a0
+  - eigen-abi >=5.0.1.80,<5.0.1.81.0a0
+  license: LGPL-3.0-or-later
+  run_exports:
+    weak:
+    - geometry-service-core >=0.7.0,<0.8.0a0
+  size: 53405
+  timestamp: 1797965710384
+- conda: https://prefix.dev/ship-experiment/stable/linux-64/geometry-service-g4-0.7.0-h0f6bb5d_0.conda
+  sha256: 7acc2a4463fe5cc198af05c221dcc61cba76590b8f8dc29948e4de2fb962b261
+  md5: 8bcf2e49191d8b7664cade4c2b0dedf4
+  depends:
+  - geometry-service-core ==0.7.0 h054f974_0
+  - geomodel-g4
+  - geant4
+  - __glibc >=2.17,<3.0.a0
+  - libstdcxx >=15
+  - libgcc >=15
+  - geomodel-core >=6.34.0,<6.35.0a0
+  - geant4 >=11.5.0,<11.5.1.0a0
+  - geant4-qt-mutex * qt_*
+  - geomodel-g4 >=6.34.0,<6.35.0a0
+  - eigen-abi >=5.0.1.80,<5.0.1.81.0a0
+  license: LGPL-3.0-or-later
+  run_exports:
+    weak:
+    - geometry-service-g4 >=0.7.0,<0.8.0a0
+  size: 67965
+  timestamp: 1797965710384
 - conda: https://prefix.dev/ship-experiment/stable/linux-64/mp-units-2.5.0-h1c7f545_6.conda
   sha256: 3584db6d2b6915d6f62f1c650b2a715a42e2c7bb4182e33a76c466fde973481b
   md5: 7d55cc938f73aa89ce2cbb8bdcfa5fe2
@@ -14891,45 +14921,24 @@ packages:
     - shipdatamodel >=0.7.0,<0.8.0a0
   size: 244259
   timestamp: 1797538924581
-- conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.3.0-h1c7f545_1.conda
-  sha256: e5083ed87e354730d84aeb95c2587dd07a5499349396e44f5d96688054be8298
-  md5: fb2b7a81873d62ae3cf31172a4b2715d
+- conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometry-0.4.0-h1c7f545_0.conda
+  sha256: 1f46756e749ffda1fdabc878ec86a155f130b0e5c8bb8872489fcb03dd90d7dd
+  md5: 3fff77cf4813a424bcb37840f6d058f5
   depends:
-  - __glibc >=2.17,<3.0.a0
   - libstdcxx >=15
   - libgcc >=15
-  - geomodel-core >=6.33.0,<6.34.0a0
-  - libsqlite >=3.54.1,<4.0a0
-  - eigen-abi >=5.0.1.80,<5.0.1.81.0a0
-  - geomodel-tools >=6.33.0,<6.34.0a0
+  - __glibc >=2.17,<3.0.a0
   - spdlog >=1.17.0,<1.18.0a0
-  - mp-units >=2.5.0,<2.6.0a0
-  license: LGPL-3.0-or-later
-  run_exports:
-    weak:
-    - shipgeometry >=0.3.0,<0.4.0a0
-  size: 310418
-  timestamp: 1793623013061
-- conda: https://prefix.dev/ship-experiment/stable/linux-64/shipgeometryservice-0.6.0-h054f974_6.conda
-  sha256: 93139a1d932d34096acffe3fda5ed0f03fb807a823170344f9a6ecbd976261b8
-  md5: 52a0e47141228916fcaac71c65ec5e22
-  depends:
-  - libstdcxx >=15
-  - libgcc >=15
-  - __glibc >=2.17,<3.0.a0
-  - shipgeometry >=0.3.0,<0.4.0a0
-  - geomodel-core >=6.33.0,<6.34.0a0
+  - libsqlite >=3.55.0,<4.0a0
+  - geomodel-core >=6.34.0,<6.35.0a0
   - eigen-abi >=5.0.1.80,<5.0.1.81.0a0
-  - geant4 >=11.5.0,<11.5.1.0a0
-  - geant4-qt-mutex * qt_*
   - mp-units >=2.5.0,<2.6.0a0
-  - geomodel-g4 >=6.33.0,<6.34.0a0
   license: LGPL-3.0-or-later
   run_exports:
     weak:
-    - shipgeometryservice >=0.6.0,<0.7.0a0
-  size: 62472
-  timestamp: 1796998698740
+    - shipgeometry >=0.4.0,<0.5.0a0
+  size: 394675
+  timestamp: 1797960077350
 - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/field-service-core-0.6.1-h1e6e18b_0.conda
   sha256: d245ac4023ad65b0da7a1ca7b1f3f2e1bed1249090a04a6868d40510f962ccd4
   md5: 086b5722da19f9f330c5d802c01db4b3
@@ -14997,6 +15006,42 @@ packages:
   run_exports: {}
   size: 222418
   timestamp: 1797862888244
+- conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-core-0.7.0-h1e6e18b_0.conda
+  sha256: 02690cb03496222b231cd45eb8084e4c7a11b59c246d733cfde953cf4691d382
+  md5: c9188c9b2fa98a28367630044bf0257e
+  depends:
+  - geomodel-core
+  - eigen-abi-devel
+  - libstdcxx >=15
+  - libgcc >=15
+  - geomodel-core >=6.34.0,<6.35.0a0
+  - eigen-abi >=5.0.1.100,<5.0.1.101.0a0
+  license: LGPL-3.0-or-later
+  run_exports:
+    weak:
+    - geometry-service-core >=0.7.0,<0.8.0a0
+  size: 54500
+  timestamp: 1797965697804
+- conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/geometry-service-g4-0.7.0-h2f70d0b_0.conda
+  sha256: 766eb67c62bfc5571f0ca9cd0bcd204bd116c3f45ea98a8625c791fb7056a108
+  md5: 112ac76684f3a3229040320f3b13189f
+  depends:
+  - geometry-service-core ==0.7.0 h1e6e18b_0
+  - geomodel-g4
+  - geant4
+  - libstdcxx >=15
+  - libgcc >=15
+  - geomodel-g4 >=6.34.0,<6.35.0a0
+  - geomodel-core >=6.34.0,<6.35.0a0
+  - eigen-abi >=5.0.1.100,<5.0.1.101.0a0
+  - geant4 >=11.5.0,<11.5.1.0a0
+  - geant4-qt-mutex * qt_*
+  license: LGPL-3.0-or-later
+  run_exports:
+    weak:
+    - geometry-service-g4 >=0.7.0,<0.8.0a0
+  size: 69854
+  timestamp: 1797965697804
 - conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/mp-units-2.5.0-h300e7cd_6.conda
   sha256: 6a57eacd4aca45796205bfa07770643d2c695a03a9e79f4f64af64f199546b55
   md5: e8b2b45ce8bc22184a624efabfd0f5c8
@@ -15161,43 +15206,23 @@ packages:
     - shipdatamodel >=0.7.0,<0.8.0a0
   size: 243113
   timestamp: 1797538920419
-- conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.3.0-h300e7cd_1.conda
-  sha256: 09653f0ab09f94c7f7d1fa25bad1cb7122fded40076bd74a68f9816b45b86164
-  md5: 3f31fcc9f1b87384bd802f81aa3b6503
+- conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometry-0.4.0-h300e7cd_0.conda
+  sha256: 3e80aaeb46fc486bb4bd4316a4bd8d7678d996c13a77f7816992b16cc34b2fcf
+  md5: 51adf1d57f764fca2aec46cd3f02f1a9
   depends:
   - libstdcxx >=15
   - libgcc >=15
   - spdlog >=1.17.0,<1.18.0a0
-  - libsqlite >=3.54.1,<4.0a0
-  - geomodel-tools >=6.33.0,<6.34.0a0
-  - mp-units >=2.5.0,<2.6.0a0
-  - geomodel-core >=6.33.0,<6.34.0a0
   - eigen-abi >=5.0.1.100,<5.0.1.101.0a0
+  - geomodel-core >=6.34.0,<6.35.0a0
+  - mp-units >=2.5.0,<2.6.0a0
+  - libsqlite >=3.55.0,<4.0a0
   license: LGPL-3.0-or-later
   run_exports:
     weak:
-    - shipgeometry >=0.3.0,<0.4.0a0
-  size: 304322
-  timestamp: 1793622952396
-- conda: https://prefix.dev/ship-experiment/stable/linux-aarch64/shipgeometryservice-0.6.0-h1e6e18b_6.conda
-  sha256: 92960b7f695269da875f48ffe75b9f7c89b20edf9a958467af8132f72ce63aa8
-  md5: 89f2fde61174ec03e797a042e6375da4
-  depends:
-  - libstdcxx >=15
-  - libgcc >=15
-  - eigen-abi >=5.0.1.100,<5.0.1.101.0a0
-  - geomodel-core >=6.33.0,<6.34.0a0
-  - geant4 >=11.5.0,<11.5.1.0a0
-  - geant4-qt-mutex * qt_*
-  - shipgeometry >=0.3.0,<0.4.0a0
-  - geomodel-g4 >=6.33.0,<6.34.0a0
-  - mp-units >=2.5.0,<2.6.0a0
-  license: LGPL-3.0-or-later
-  run_exports:
-    weak:
-    - shipgeometryservice >=0.6.0,<0.7.0a0
-  size: 64347
-  timestamp: 1796998697775
+    - shipgeometry >=0.4.0,<0.5.0a0
+  size: 391105
+  timestamp: 1797960124667
 - conda: https://prefix.dev/ship-experiment/stable/noarch/random123-1.14.0-h4616a5c_1.conda
   sha256: ff55db42aa3b6f81456675f05d48546da04bea61e0e342188ab781c633586012
   md5: a43dc6c01f64145e2e9d8959c6d405f6

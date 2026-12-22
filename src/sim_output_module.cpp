@@ -274,6 +274,7 @@ class ProvenanceRecorder {
       return;
     }
     try {
+      log_counts();
       auto job = SHiP::io::make_job_provenance("aegir");
       job.versions.emplace("aegir", AEGIR_VERSION);
       job.config = config_.run_info;
@@ -299,6 +300,29 @@ class ProvenanceRecorder {
   }
 
  private:
+  // Only filter_empty makes the two counts differ. A job that wrote nothing
+  // but saw events is worth a warning: it is how sensitive detectors that
+  // match no volume show up.
+  void log_counts() const {
+    auto const processed = total_processed_.load();
+    auto const written = total_written_.load();
+    if (written == processed) {
+      spdlog::info("sim_output_module: wrote {} event(s) to '{}'", written,
+                   filename_);
+    } else if (written == 0) {
+      spdlog::warn(
+          "sim_output_module: no events written to '{}': all {} had no hits "
+          "and were dropped by filter_empty. Check that sensitive_volumes "
+          "match volumes in the geometry",
+          filename_, processed);
+    } else {
+      spdlog::info(
+          "sim_output_module: wrote {} of {} event(s) to '{}'; {} had no "
+          "hits and were dropped by filter_empty",
+          written, processed, filename_, processed - written);
+    }
+  }
+
   std::string filename_;
   ProvenanceConfig config_;
   std::atomic<std::uint64_t> total_processed_{0};

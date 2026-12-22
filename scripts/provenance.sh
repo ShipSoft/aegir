@@ -6,8 +6,9 @@
 # Provenance: the writer records how the job made the file in a "provenance"
 # RNTuple next to the events one. Check the event counts for a complete job, a
 # workflow that does not pass its event total on, filter_empty keeping every
-# event and keeping none, and a job that stops early; and the configuration,
-# seeds, external files and PoT for a workflow that passes them on.
+# event and keeping none (also in the log), and a job that stops early; and the
+# configuration, seeds, external files and PoT for a workflow that passes them
+# on.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
 set -euo pipefail
 
@@ -84,13 +85,31 @@ python3 "$check" "$workdir/complete.root" "$n" "$n" "$n"
 run gun "$workdir/no_total.root" --ext-str pass_total=false
 python3 "$check" "$workdir/no_total.root" null "$n" "$n"
 
-# Muons always leave hits, so filter_empty keeps every event.
-run filter "$workdir/kept.root" --ext-str pdg=13
-python3 "$check" "$workdir/kept.root" "$n" "$n" "$n"
+# The end-of-job log line with the counts. Capture to a file rather than
+# piping into grep -q: its early exit would kill phlex with SIGPIPE.
+expect_log() { # $1 = log file, $2 = expected text
+  grep -qF "$2" "$1" || {
+    cat "$1"
+    echo "FAIL: expected \"$2\" in the job output"
+    exit 1
+  }
+}
 
-# Neutrinos leave none, so it keeps no event.
-run filter "$workdir/dropped.root" --ext-str pdg=14
+# Muons always leave hits, so filter_empty keeps every event.
+run filter "$workdir/kept.root" --ext-str pdg=13 >"$workdir/kept.log" 2>&1 || {
+  cat "$workdir/kept.log"
+  exit 1
+}
+python3 "$check" "$workdir/kept.root" "$n" "$n" "$n"
+expect_log "$workdir/kept.log" "wrote $n event(s) to '$workdir/kept.root'"
+
+# Neutrinos leave none, so it keeps no event, and the job warns.
+run filter "$workdir/dropped.root" --ext-str pdg=14 >"$workdir/dropped.log" 2>&1 || {
+  cat "$workdir/dropped.log"
+  exit 1
+}
 python3 "$check" "$workdir/dropped.root" "$n" "$n" 0
+expect_log "$workdir/dropped.log" "no events written to '$workdir/dropped.root': all $n had no hits"
 
 # The whole configuration, the seed it sets (and a negative one it leaves
 # out), an external file and the PoT.

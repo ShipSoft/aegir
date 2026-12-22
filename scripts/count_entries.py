@@ -27,7 +27,7 @@ def count(path, ntuple):
     except ROOT.RException:
         inputfile = ROOT.TFile.Open(path)
         if inputfile.GetKey(ntuple):
-            if inputfile.GetKey(ntuple).GetClassName() in ["TTree","TNtuple"]:
+            if inputfile.GetKey(ntuple).GetClassName() in ["TTree", "TNtuple"]:
                 inputtree = inputfile.Get(ntuple)
                 return inputtree.GetEntries()
             else:

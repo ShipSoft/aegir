@@ -21,17 +21,21 @@ import ROOT
 
 def count(path, ntuple):
     """check class name first"""
-    inputfile = ROOT.TFile.Open(path)
-    if inputfile.GetKey(ntuple).GetClassName() == "ROOT::RNTuple":
+    try:
         reader = ROOT.RNTupleReader.Open(ntuple, path)
         return reader.GetNEntries()
-    elif inputfile.GetKey(ntuple).GetClassName() == "TTree":
-        inputtree = inputfile.Get(ntuple)
-        return inputtree.GetEntries()
-    else:
-        raise RuntimeError(
-            f"Unknown ntuple type {inputfile.GetKey(ntuple).GetClassName()} for {ntuple} in {path}"
-        )
+    except ROOT.RException:
+        inputfile = ROOT.TFile.Open(path)
+        if inputfile.GetKey(ntuple):
+            if inputfile.GetKey(ntuple).GetClassName() == "TTree":
+                inputtree = inputfile.Get(ntuple)
+                return inputtree.GetEntries()
+            else:
+                raise RuntimeError(
+                    f"Unknown ntuple type {inputfile.GetKey(ntuple).GetClassName()} for {ntuple} in {path}"
+                )
+        else:
+            raise RuntimeError(f"Missing Key {ntuple} in {path}")
 
 
 if __name__ == "__main__":

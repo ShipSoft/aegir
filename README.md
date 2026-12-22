@@ -140,7 +140,7 @@ pixi shell
 # Particle gun only (no Geant4)
 phlex -c workflows/gun_only.jsonnet
 
-# Particle gun -> Geant4 (single-threaded, concurrency defaults to 1)
+# Particle gun -> Geant4 (one Geant4 worker per phlex thread, so single-threaded with -j 1)
 phlex -c workflows/gun_st.jsonnet
 
 # Particle gun -> Geant4 (multi-threaded, concurrency=4)

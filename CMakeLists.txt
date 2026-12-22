@@ -312,6 +312,13 @@ add_test(
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/event_header_roundtrip.sh
 )
 
+# Per-particle weights: each SimParticle carries the weight of the input
+# MCParticle it descends from.
+add_test(
+    NAME particle_weight
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/particle_weight.sh
+)
+
 # Physics-list failure: an unknown physics_list must fail cleanly (catchable
 # error, no abort) even when concurrent init retries race on std::call_once.
 add_test(

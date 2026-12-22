@@ -134,6 +134,15 @@ on its own, but happily tracks decayed hadrons and beam particles. Setting
 `track_all_primaries` on a full record demonstrates this — the primary count
 rises to exactly the number of status 1, 2 and 4 entries.
 
+### Particle weights
+
+Each primary takes the `weight` of its `MCParticle` as its Geant4 track weight.
+Geant4 gives each secondary the weight of its parent, so every `SimParticle`
+carries the weight of the primary it descends from, as data-model defines it,
+and a plane particle keeps the weight of its track. The full weight of a
+particle is this weight times `EventHeader::weight`. Inputs that weight whole
+events leave every particle at 1.
+
 ### Shutdown
 
 The `G4MTRunManager` is intentionally leaked at shutdown. Its destructor

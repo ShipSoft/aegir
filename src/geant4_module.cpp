@@ -490,6 +490,10 @@ class Geant4Sim {
                                 cb::g4(SHiP::view::time(mc)));
         auto* particle = new G4PrimaryParticle(def, cb::g4(mom[0]),
                                                cb::g4(mom[1]), cb::g4(mom[2]));
+        // Geant4 hands the primary weight to the track and each secondary
+        // inherits its parent's, so SimParticle::weight follows the
+        // data-model rule: that of the MCParticle a track descends from.
+        particle->SetWeight(mc.weight);
         vertex->SetPrimary(particle);
         event->AddPrimaryVertex(vertex);
         primary_sources.push_back(i);

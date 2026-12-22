@@ -229,6 +229,14 @@ std::map<std::string, std::uint64_t> configured_seeds(
           name += '.';
           name += key;
         }
+        // The record holds unsigned seeds; leave a negative one out rather
+        // than lose the whole record.
+        if (member.value().is_int64() && member.value().get_int64() < 0) {
+          spdlog::warn(
+              "sim_output_module: seed {} = {} is negative, not recorded", name,
+              member.value().get_int64());
+          continue;
+        }
         seeds.emplace(std::move(name),
                       member.value().to_number<std::uint64_t>());
       }

@@ -23,6 +23,7 @@
 local lib = import 'lib.libsonnet';
 function(infile, simout='eventcalc_sim.root', histo='eventcalc_val.root', events=null, skip=0) lib.with_run_info({
   local input = lib.eventcalc_input(infile, skip, events),
+  assert simout != infile && histo != infile : 'simout and histo must not be the input file, the job would overwrite it',
   stage: lib.stage,
   driver: input.driver,
   resources: {

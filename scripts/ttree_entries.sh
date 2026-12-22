@@ -45,24 +45,32 @@ function(file, out, skip=0, events=null, tree='gRooTracker') {
 EOF
 
 # Run the job writing to $workdir/$1.root; the other arguments are top-level
-# arguments of run.jsonnet. Prints the number of events written.
+# arguments of run.jsonnet. Prints the number of events written. Fails, with
+# the job's log on stderr, if phlex does.
 events_run() {
   local name=$1
   shift
   phlex -c <(jsonnet -J "$workflows" --tla-str file="$workdir/tree.root" \
-    --tla-str out="$workdir/$name.root" "$@" "$workdir/run.jsonnet") >/dev/null 2>&1
+    --tla-str out="$workdir/$name.root" "$@" "$workdir/run.jsonnet") \
+    >"$workdir/$name.log" 2>&1 || {
+    cat "$workdir/$name.log" >&2
+    return 1
+  }
   rntuple_entries "$workdir/$name.root"
 }
 
+# expect <what> <want> <name> [run.jsonnet arguments...]
 expect() {
-  local what=$1 want=$2 got=$3
+  local what=$1 want=$2 got
+  shift 2
+  got=$(events_run "$@") || { echo "$what: the job failed"; exit 1; }
   [ "$got" = "$want" ] || { echo "$what: expected $want events, got $got"; exit 1; }
 }
 
-expect "whole tree" "$n" "$(events_run all)"
-expect "from entry 2" 3 "$(events_run tail --tla-code skip=2)"
-expect "2 from entry 2" 2 "$(events_run capped --tla-code skip=2 --tla-code events=2)"
-expect "more than are left" 3 "$(events_run over --tla-code skip=2 --tla-code events=10)"
+expect "whole tree" "$n" all
+expect "from entry 2" 3 tail --tla-code skip=2
+expect "2 from entry 2" 2 capped --tla-code skip=2 --tla-code events=2
+expect "more than are left" 3 over --tla-code skip=2 --tla-code events=10
 
 expect_failure() {
   local name=$1 message=$2 out

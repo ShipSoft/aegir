@@ -13,6 +13,7 @@
 local lib = import 'lib.libsonnet';
 function(infile, simout='file_read.root', histo='file_read_validation.root', events=null, skip=0) {
   local input = lib.file_input(infile, skip=skip, events=events),
+  assert simout != infile && histo != infile : 'simout and histo must not be the input file, the job would overwrite it',
   stage: lib.stage,
   driver: input.driver,
   resources: {

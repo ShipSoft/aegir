@@ -23,9 +23,10 @@
 //
 // mc_particle_provider_bundles and source_stage remain for generators written
 // as phlex::source subclasses (PHLEX_REGISTER_SOURCE), such as plugins built
-// outside aegir. Phlex does not pass the job's stage to sources, so those
-// read it from a `stage` key in their own configuration block, and Phlex
-// rejects the reserved "CURRENT" there.
+// outside aegir. Phlex (as of 0.4.3) does not pass the job's stage to
+// sources, so those read it from a `stage` key in their own configuration
+// block, and Phlex rejects the reserved "CURRENT" there. Explicit providers
+// avoid this, which is why aegir's own generators use them (phlex #957).
 
 #pragma once
 

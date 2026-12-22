@@ -27,12 +27,9 @@ def count(path, ntuple):
     except ROOT.RException:
         inputfile = ROOT.TFile.Open(path)
         if inputfile.GetKey(ntuple):
-            if inputfile.GetKey(ntuple).GetClassName() == "TTree":
+            if inputfile.GetKey(ntuple).GetClassName() in ["TTree","TNtuple"]:
                 inputtree = inputfile.Get(ntuple)
                 return inputtree.GetEntries()
-            elif inputfile.GetKey(ntuple).GetClassName() == "TNtuple":
-                inputntuple = inputfile.Get(ntuple)
-                return inputntuple.GetEntries()
             else:
                 raise RuntimeError(
                     f"Unknown ntuple type {inputfile.GetKey(ntuple).GetClassName()} for {ntuple} in {path}"

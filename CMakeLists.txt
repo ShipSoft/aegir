@@ -194,9 +194,6 @@ aegir_add_plugin(
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
-# Driver that runs one event per entry of file_source's input file.
-aegir_add_plugin(rntuple_entries LIBS ROOT::ROOTNTuple spdlog::spdlog)
-
 aegir_add_plugin(
     genie_reader_source
     LIBS SHiP::DataModel SHiP::Units ROOT::RIO ROOT::Tree
@@ -205,6 +202,24 @@ aegir_add_plugin(
 aegir_add_plugin(
     eventcalc_source
     LIBS SHiP::DataModel SHiP::Units
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+# Drivers that run one event per entry of an input file, for file_source,
+# genie_reader_source and eventcalc_source; see src/entry_driver.hpp.
+aegir_add_plugin(
+    rntuple_entries
+    LIBS ROOT::ROOTNTuple spdlog::spdlog
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+aegir_add_plugin(
+    ttree_entries
+    LIBS ROOT::RIO ROOT::Tree spdlog::spdlog
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+aegir_add_plugin(
+    eventcalc_entries
+    LIBS SHiP::Units spdlog::spdlog
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
@@ -298,6 +313,13 @@ add_test(
 add_test(
     NAME file_source_roundtrip
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/file_source_roundtrip.sh
+)
+
+# ttree_entries, the driver for GENIE input: one event per TTree entry, with
+# skip and events, and the errors for a skip past the end and a missing tree.
+add_test(
+    NAME ttree_entries
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/ttree_entries.sh
 )
 
 # Event header round-trip: file_source must publish the header stored in the

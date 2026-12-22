@@ -10,27 +10,32 @@
 // shift downstream by half of that. Re-derive offset_z whenever the
 // shipgeometry version changes. See docs/eventcalc.md, "Geometry origin".
 //
-//   n=$(pixi run count_eventcalc_events <file>_data.dat)
-//   jsonnet --ext-str events=$n --ext-str infile=<file>_data.dat \
-//       --ext-str simout=sim.root --ext-str histo=val.root \
-//       workflows/eventcalc_st.jsonnet
+// The job runs one event per decay in the file, from `skip` to the end, or
+// `events` events if that is fewer:
+//   jsonnet --tla-str infile=<file>_data.dat --tla-str simout=sim.root \
+//       --tla-str histo=val.root workflows/eventcalc_st.jsonnet
+// Top-level arguments:
+//   infile  EventCalc <LLP>_..._data.dat record (--tla-str)
+//   simout  output RNTuple file (--tla-str, default eventcalc_sim.root)
+//   histo   validation histogram file (--tla-str, default eventcalc_val.root)
+//   events  read at most this many decays (default: the rest of the file)
+//   skip    first decay to read (default 0)
 local lib = import 'lib.libsonnet';
-local job = lib.events(std.parseInt(std.extVar('events')));
-lib.with_run_info({
+function(infile, simout='eventcalc_sim.root', histo='eventcalc_val.root', events=null, skip=0) lib.with_run_info({
+  local input = lib.eventcalc_input(infile, skip, events),
   stage: lib.stage,
-  driver: job.driver,
+  driver: input.driver,
   resources: {
     field: lib.null_field,
     geometry: lib.geomodel_geometry,
   },
   sources: {
-    eventcalc: lib.eventcalc {
-      file: std.extVar('infile'),
+    eventcalc: input.source {
       offset_z: 730.0,  // mm, target centre in the shipgeometry 0.3.0 frame
     },
   },
   modules: {
     geant4: lib.geant4,
-    output: job.full_output(std.extVar('simout'), std.extVar('histo')),
+    output: lib.full_output(simout, histo, events),
   },
 })

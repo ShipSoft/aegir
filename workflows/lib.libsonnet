@@ -189,6 +189,32 @@
     file: 'eventcalc_events.dat',
   },
 
+  // The same pairing as file_input for the other file-reading sources: the
+  // driver counts the file's events, so the job runs from entry `skip` to the
+  // end of the file, or `events` events if that is fewer.
+  //   local input = lib.genie_input('events.rootracker.root');
+  //   { driver: input.driver, sources: { genie_reader: input.source } }
+  genie_input(file, skip=0, events=null, tree='gRooTracker'):: {
+    driver:: {
+      cpp: 'ttree_entries',
+      file: file,
+      tree: tree,
+      skip: skip,
+      [if events != null then 'events']: events,
+    },
+    source:: $.genie_reader { file: file, tree: tree, first_entry: skip },
+  },
+
+  eventcalc_input(file, skip=0, events=null):: {
+    driver:: {
+      cpp: 'eventcalc_entries',
+      file: file,
+      skip: skip,
+      [if events != null then 'events']: events,
+    },
+    source:: $.eventcalc { file: file, first_entry: skip },
+  },
+
   // ── modules ────────────────────────────────────────────────────────────
   // Without a `seed`, each run draws a random one (logged at startup, so a
   // run can be reproduced after the fact). Merge one in for reproducible

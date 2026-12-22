@@ -45,8 +45,16 @@ the flattened `gst` format:
 ## Running
 
 ```sh
-pixi run phlex -c workflows/genie_reader_st.jsonnet
+pixi run phlex -c <(jsonnet --tla-str file=events.rootracker.root \
+    workflows/genie_reader_st.jsonnet)
 ```
+
+The job runs every event in the file. Its driver, `ttree_entries`, counts the
+entries of the rootracker tree and runs one event per entry. To split a file
+across batch jobs, pass `skip` (the first entry) and `events` (at most this
+many) as top-level arguments; the last job gets whatever is left.
+`lib.genie_input(file, skip, events)` builds the driver and the source block
+together.
 
 The source block accepts:
 
@@ -57,9 +65,8 @@ The source block accepts:
 | `first_entry` | `0` | skip this many events (e.g. to split a file across jobs) |
 
 Events are read sequentially: workflow event *N* is file entry
-`first_entry + N`. Requesting more events than the file holds is an error, not
-silently-empty events — reduce the driver's event count or supply a larger
-file.
+`first_entry + N`. With a fixed event count from another driver, requesting
+more events than the file holds is an error, not silently empty events.
 
 ## What is read
 

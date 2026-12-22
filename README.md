@@ -78,8 +78,6 @@ separately. Available tasks (see [`pixi.toml`](pixi.toml)):
   tests registered in [`CMakeLists.txt`](CMakeLists.txt), each a script in
   [`scripts/`](scripts/). CI runs this task.
 - `smoke` — quick end-to-end check used by CI ([`scripts/smoke.sh`](scripts/smoke.sh)).
-- `count_eventcalc_events` — decay count of an EventCalc `.dat` record, for the
-  driver's event total (see [`docs/eventcalc.md`](docs/eventcalc.md)).
 - `clean` — `rm -rf build`.
 
 ### `pixi run` vs `pixi shell`

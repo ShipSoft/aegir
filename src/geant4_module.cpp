@@ -177,6 +177,55 @@ constexpr char const* kDefaultPhysicsList = "FTFP_BERT_HP_EMZ";
 // isomers decay sooner and belong to the event.
 constexpr SHiP::Time kLatestDecay = 1.0e6 * SHiP::units::ns;
 
+// See Geant4SimConfig::nuclear_deexcitation.
+enum class NuclearDeexcitation : std::uint8_t {
+  full,
+  no_pre_equilibrium,
+  none
+};
+
+NuclearDeexcitation parse_nuclear_deexcitation(std::string const& value) {
+  if (value == "full") {
+    return NuclearDeexcitation::full;
+  }
+  if (value == "no_pre_equilibrium") {
+    return NuclearDeexcitation::no_pre_equilibrium;
+  }
+  if (value == "none") {
+    return NuclearDeexcitation::none;
+  }
+  throw std::invalid_argument(
+      "geant4_module: unknown nuclear_deexcitation '" + value +
+      "' (expected 'full', 'no_pre_equilibrium' or 'none')");
+}
+
+// Process-wide, and only settable before initialisation. Not SetPrecoDummy:
+// it also sets the de-excitation channels to fDummy, whatever its argument.
+void configure_nuclear_deexcitation(NuclearDeexcitation mode) {
+  if (mode == NuclearDeexcitation::full) {
+    return;
+  }
+  auto* deex = G4NuclearLevelData::GetInstance()->GetParameters();
+  // The pre-compound model hands the excited nucleus straight to the
+  // excitation handler.
+  deex->SetPreCompoundType(eDeexcitation);
+  if (mode == NuclearDeexcitation::none) {
+    // The excitation handler then leaves the nucleus as it is.
+    deex->SetDeexChannelsType(fDummy);
+  }
+  if (deex->GetPreCompoundType() != eDeexcitation ||
+      (mode == NuclearDeexcitation::none &&
+       deex->GetDeexChannelsType() != fDummy)) {
+    throw std::runtime_error(
+        "geant4_module: nuclear_deexcitation could not be applied, the "
+        "de-excitation parameters are already locked");
+  }
+  spdlog::info("geant4_module: nuclear de-excitation: {}",
+               mode == NuclearDeexcitation::none
+                   ? "off (no pre-equilibrium stage, no evaporation)"
+                   : "no pre-equilibrium stage");
+}
+
 struct Geant4SimConfig {
   std::string physics_list = kDefaultPhysicsList;
   // Muon-pair production by photons (γ → μ⁺μ⁻) and by positron
@@ -184,12 +233,17 @@ struct Geant4SimConfig {
   // Off in Geant4's reference lists, but a source of muon background.
   bool gamma_to_mumu = true;
   bool positron_to_mumu = true;
-  // The pre-equilibrium (pre-compound) stage of nuclear de-excitation after
-  // a hadronic interaction, which emits low-energy nucleons and light ions.
-  // Skipping it saves about a third of the time of a fixed-target run with
-  // a 0.5 GeV energy cut, and about half with a cut of 5 to 20 GeV. Off, the
-  // excited nucleus goes straight to evaporation. On in Geant4 and FairShip.
-  bool pre_equilibrium = true;
+  // Nuclear de-excitation after a hadronic interaction: the pre-equilibrium
+  // (pre-compound) stage, which emits low-energy nucleons and light ions,
+  // then the excitation handler (evaporation, photon emission, break-up).
+  // full simulates both, as Geant4 and FairShip do. no_pre_equilibrium skips
+  // the first stage and hands the excited nucleus straight to evaporation.
+  // none skips both: the nucleus emits nothing, and its excitation energy
+  // becomes kinetic energy of the recoiling ion. Only for nuclei left by the
+  // string model (FTFP, above 3 to 6 GeV) and the light-ion cascade: the
+  // Bertini cascade below 6 GeV keeps its own evaporation (see
+  // docs/benchmarks.md for why).
+  NuclearDeexcitation nuclear_deexcitation = NuclearDeexcitation::full;
   // Radioactive decay of the nuclei left by hadronic interactions. Their
   // decay products can leave hits minutes to hours after the event. On in the
   // high-precision (_HP) lists, and so in FairShip.
@@ -576,24 +630,7 @@ class Geant4Sim {
       auto* physics = factory.GetReferencePhysList(cfg_.physics_list);
       configure_em_extra(*physics, cfg_.gamma_to_mumu, cfg_.positron_to_mumu,
                          cfg_.mumu_prod_factor);
-
-      if (!cfg_.pre_equilibrium) {
-        // Process-wide, and only settable before initialisation. The
-        // pre-compound model then hands the excited nucleus straight to the
-        // excitation handler (evaporation, photon emission, break-up). Not
-        // SetPrecoDummy: it also sets the de-excitation channels to fDummy,
-        // which switches off the excitation handler as well.
-        auto* deex = G4NuclearLevelData::GetInstance()->GetParameters();
-        deex->SetPreCompoundType(eDeexcitation);
-        if (deex->GetPreCompoundType() != eDeexcitation) {
-          throw std::runtime_error(
-              "geant4_module: pre_equilibrium: false could not be applied, "
-              "the de-excitation parameters are already locked");
-        }
-        spdlog::info(
-            "geant4_module: pre-equilibrium stage of nuclear de-excitation "
-            "is off");
-      }
+      configure_nuclear_deexcitation(cfg_.nuclear_deexcitation);
       spdlog::info(
           "geant4_module: physics list {} (gamma_to_mumu {}, "
           "positron_to_mumu {}, boost factor {})",
@@ -882,6 +919,15 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
         "' (expected 'scoring', 'merged' or 'crossing')");
   }
 
+  // Replaced by nuclear_deexcitation; ignoring it would silently run full.
+  if (config.get_if_present<bool>("pre_equilibrium")) {
+    throw std::invalid_argument(
+        "geant4_module: pre_equilibrium was removed, use nuclear_deexcitation "
+        "('full', 'no_pre_equilibrium' or 'none')");
+  }
+  auto const nuclear_deexcitation = parse_nuclear_deexcitation(
+      config.get<std::string>("nuclear_deexcitation", std::string{"full"}));
+
   auto const keep_particles =
       config.get<std::string>("keep_particles", std::string{"all"});
   if (keep_particles != "all" && keep_particles != "hit_ancestry") {
@@ -912,7 +958,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
           config.get<std::string>("physics_list", kDefaultPhysicsList),
       .gamma_to_mumu = gamma_to_mumu,
       .positron_to_mumu = positron_to_mumu,
-      .pre_equilibrium = config.get<bool>("pre_equilibrium", true),
+      .nuclear_deexcitation = nuclear_deexcitation,
       .radioactive_decay = config.get<bool>("radioactive_decay", true),
       .mumu_prod_factor = mumu_prod_factor,
       .verbosity = config.get<int>("verbosity", 0),

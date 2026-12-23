@@ -233,11 +233,42 @@ int main() {
 
   g4::SensitiveVolumeIds const both{
       .volumes = {{w.gas, {.detector_id = 0, .id_depth = 0}},
-                  {w.cell_gas, {.detector_id = 0, .id_depth = 0}}},
+                  {w.cell_gas, {.detector_id = 1, .id_depth = 0}}},
       .untagged_copy_number = std::nullopt};
   auto const two = g4::check_id_depths(w.world, both);
   ok(two.size() == 2 && two[0].volume == w.cell_gas && two[1].volume == w.gas,
      "findings come in volume-name order");
+
+  // Volumes of one detector are told apart only by their ids. The wall gas at
+  // id_depth 1 numbers its copies 0-3; the tile gas numbers its 0-2 in each
+  // of its 2 banks, so ids 0, 1 and 2 collide across the two volumes.
+  auto const across = [&](std::int32_t tile_detector, int cell_depth) {
+    g4::SensitiveVolumeIds const sensitive{
+        .volumes = {{w.gas, {.detector_id = 1, .id_depth = 1}},
+                    {w.tile_gas, {.detector_id = tile_detector, .id_depth = 1}},
+                    {w.cell_gas, {.detector_id = 1, .id_depth = cell_depth}}},
+        .untagged_copy_number = std::nullopt};
+    std::vector<g4::IdDepthFinding> result;
+    for (auto const& f : g4::check_id_depths(w.world, sensitive)) {
+      if (f.kind == Kind::shared_across) {
+        result.push_back(f);
+      }
+    }
+    return result;
+  };
+  auto const same = across(1, 1);
+  ok(same.size() == 1 && same[0].volume == w.gas && same[0].detector_id == 1 &&
+         same[0].others == std::vector<G4LogicalVolume const*>{w.tile_gas} &&
+         same[0].sharing == 3 && same[0].id == 0 &&
+         same[0].id_placements == 3 && same[0].placements == 10,
+     "wall and tile gas of one detector share ids 0-2; cells 10-12 do not");
+  ok(across(2, 1).empty(),
+     "the same ids in volumes of different detectors do not collide");
+  auto const three = across(1, 0);
+  ok(three.size() == 1 && three[0].volume == w.cell_gas &&
+         three[0].others ==
+             std::vector<G4LogicalVolume const*>{w.gas, w.tile_gas},
+     "cell gas at id_depth 0 gives id 0 too, so all three volumes are named");
 
   if (ok.failures == 0) {
     std::println("geometry_node_id: all checks passed");

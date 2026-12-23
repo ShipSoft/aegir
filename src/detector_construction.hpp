@@ -145,9 +145,10 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
   }
 
   // Fails if a sensitive volume's id_depth reaches above the world in some
-  // placement. Placements that share a geometry_node_id get a warning, or,
-  // with strict_node_ids, fail too, so that a wrong id_depth shows before
-  // the run rather than in the output.
+  // placement. Placements that share a geometry_node_id, within one volume or
+  // across the volumes of one detector, get a warning, or, with
+  // strict_node_ids, fail too, so that a wrong id_depth shows before the run
+  // rather than in the output.
   void check_sensitive_ids(G4VPhysicalVolume const* world) const {
     std::string fatal;
     for (auto const& f : check_id_depths(world, sensitive_)) {
@@ -165,19 +166,42 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
       if (!f.id) {
         throw std::logic_error("check_id_depths: shared finding without an id");
       }
-      auto const message = std::format(
-          "'{}' (pattern '{}'): {} of its {} placements share an id at "
-          "id_depth {}, e.g. {} get geometry_node_id {}",
-          name, pattern, f.sharing, f.placements, f.id_depth, f.id_placements,
-          *f.id);
+      std::string message;
+      std::string hint;
+      if (f.kind == IdDepthFinding::Kind::shared_across) {
+        // A detector can have hundreds of volumes (one per SBT cell), so name
+        // only the first few.
+        constexpr std::size_t kNamed = 3;
+        std::string volumes = std::format("'{}'", name);
+        for (std::size_t i = 0; i < f.others.size() && i < kNamed - 1; ++i) {
+          volumes += std::format(", '{}'", std::string{f.others[i]->GetName()});
+        }
+        if (f.others.size() >= kNamed) {
+          volumes +=
+              std::format(" and {} more", f.others.size() - (kNamed - 1));
+        }
+        message = std::format(
+            "sensitive volumes {} of detector {} give the same ids to their "
+            "placements: {} {} collide, e.g. {} placements get "
+            "geometry_node_id {}",
+            volumes, f.detector_id, f.sharing, f.sharing == 1 ? "id" : "ids",
+            f.id_placements, *f.id);
+        hint = "number the placements across the detector's volumes";
+      } else {
+        message = std::format(
+            "sensitive volume '{}' (pattern '{}'): {} of its {} placements "
+            "share an id at id_depth {}, e.g. {} get geometry_node_id {}",
+            name, pattern, f.sharing, f.placements, f.id_depth, f.id_placements,
+            *f.id);
+        hint = "set id_depth to the level whose copy number identifies them";
+      }
       if (strict_node_ids_) {
         fatal += "\n  " + message;
       } else {
         spdlog::warn(
-            "geant4: sensitive volume {}, so their hits cannot be told "
-            "apart; set id_depth to the level whose copy number identifies "
-            "them (strict_node_ids makes this an error)",
-            message);
+            "geant4: {}, so their hits cannot be told apart; {} "
+            "(strict_node_ids makes this an error)",
+            message, hint);
       }
     }
     if (!fatal.empty()) {

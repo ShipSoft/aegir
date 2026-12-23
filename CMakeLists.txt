@@ -514,3 +514,17 @@ target_include_directories(
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 add_test(NAME record_mode COMMAND record_mode_test)
+
+# Dimuon boosts: the products of a boosted meson's decay get the inverse of
+# the scale of its channel, on a hand-made Pythia record, and the boosted
+# branching ratios times those weights give the original ones back.
+add_executable(dimuon_boost_test tests/dimuon_boost_test.cpp)
+target_link_libraries(
+    dimuon_boost_test
+    PRIVATE Pythia8::Pythia8 SHiP::DataModel SHiP::Units
+)
+target_include_directories(
+    dimuon_boost_test
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+add_test(NAME dimuon_boost COMMAND dimuon_boost_test)

@@ -143,6 +143,17 @@ and a plane particle keeps the weight of its track. The full weight of a
 particle is this weight times `EventHeader::weight`. Inputs that weight whole
 events leave every particle at 1.
 
+Boosted processes are weighted back during the simulation, so the output needs
+no reweighting afterwards. With `mumu_prod_factor`, the muons of γ → μ⁺μ⁻ and
+e⁺e⁻ → μ⁺μ⁻ get their weight divided by the factor. That undoes the boost as
+long as these processes stay rare, which they do by a wide margin. With the
+fixed-target source's `dimuon_br_factor`, the products of each boosted meson
+decay (η, ω, ρ⁰, η′, φ) get the inverse of the scale its channel was given: 1
+over the factor for a μ⁺μ⁻ channel, and 1 over the scale of the other channels
+for any other, so that those decays are not under-weighted either. The factors
+themselves are recorded with the rest of the configuration in the provenance
+record.
+
 ### Shutdown
 
 The `G4MTRunManager` is intentionally leaked at shutdown. Its destructor
@@ -158,7 +169,7 @@ unloading, causing crashes. This is a known Geant4 limitation.
 | `positron_to_mumu` | bool | `true` | Enable muon-pair production in positron annihilation (e⁺e⁻ → μ⁺μ⁻), as FairShip does |
 | `nuclear_deexcitation` | string | `full` | Nuclear de-excitation after a hadronic interaction. `full` simulates the pre-equilibrium stage and then evaporation, photon emission and break-up, as Geant4 and FairShip do. `no_pre_equilibrium` skips the pre-equilibrium stage and hands the excited nucleus straight to evaporation: a fixed-target run is then 1.4 times faster with a 0.5 GeV energy cut and about twice as fast with a cut of 5 to 20 GeV. `none` skips de-excitation altogether, so the nucleus emits nothing: 2.3 times faster with a 0.5 GeV cut and 5 to 7 times with 5 to 20 GeV. In 2 000 000 events per mode with a 0.5 GeV cut, the numbers of particles reaching the plane behind the absorber differed from `full` by less than 2 standard deviations for both other modes, the most for charged pions with `no_pre_equilibrium` (12 ± 7% more frequent), and the momentum spectra agreed. The setting applies to nuclei left by the string model (FTFP, above 3 to 6 GeV) and the light-ion cascade; the Bertini cascade below 6 GeV keeps its own evaporation (see `docs/benchmarks.md`) |
 | `radioactive_decay` | bool | `true` | Simulate the radioactive decay of nuclei left by hadronic interactions, as the high-precision (`_HP`) physics lists and FairShip do. The decay products can leave hits minutes to hours after the event. Set to `false` to skip decays later than 1 ms after the start of the event. Short-lived isomers still decay, and the rest of the physics is unchanged. No effect with physics lists that have no radioactive decay, such as `FTFP_BERT` |
-| `mumu_prod_factor` | double | `1.0` | Boost dimuon production by scaling the γ → μ⁺μ⁻ and e⁺e⁻ → μ⁺μ⁻ cross-sections. Each cross-section is scaled only if its process is enabled. A factor other than 1 with both processes disabled is an error. |
+| `mumu_prod_factor` | double | `1.0` | Boost dimuon production by scaling the γ → μ⁺μ⁻ and e⁺e⁻ → μ⁺μ⁻ cross-sections. Each cross-section is scaled only if its process is enabled. A factor other than 1 with both processes disabled is an error. The muons these processes produce, and everything descending from them, get `weight` divided by the factor (see [Particle weights](#particle-weights)) |
 | `concurrency` | int | phlex `-j` | Number of Geant4 worker threads. Defaults to the framework parallelism. A larger value starts workers that never run at the same time, and the module warns |
 | `verbosity` | int | `0` | Geant4 run verbosity level |
 | `sd_mode` | string | `scoring` | Sensitive detector mode: `scoring`, `merged` or `crossing`, see [Sensitive detector modes](#sensitive-detector-modes). Any other value stops the job |

@@ -77,7 +77,8 @@ class FixedTargetSource {
     configure_processes(*pythia_pp_);
     pythia_pp_->readString("Print:quiet = on");
     SHiP::aegir::stabilise_long_lived(*pythia_pp_, tau0_threshold);
-    SHiP::aegir::boost_dimuon_branching_ratios(*pythia_pp_, dimuon_br_factor_);
+    boost_pp_ = SHiP::aegir::boost_dimuon_branching_ratios(*pythia_pp_,
+                                                           dimuon_br_factor_);
     pythia_pp_->init();
 
     // Neutron target (p-n)
@@ -87,7 +88,8 @@ class FixedTargetSource {
     configure_processes(*pythia_pn_);
     pythia_pn_->readString("Print:quiet = on");
     SHiP::aegir::stabilise_long_lived(*pythia_pn_, tau0_threshold);
-    SHiP::aegir::boost_dimuon_branching_ratios(*pythia_pn_, dimuon_br_factor_);
+    boost_pn_ = SHiP::aegir::boost_dimuon_branching_ratios(*pythia_pn_,
+                                                           dimuon_br_factor_);
     pythia_pn_->init();
   }
 
@@ -118,8 +120,12 @@ class FixedTargetSource {
     SHiP::aegir::next_event(pythia, proton_target ? "FixedTargetSource (pp)"
                                                   : "FixedTargetSource (pn)");
 
+    // Weight the products of boosted decays back, so that the sample needs no
+    // reweighting afterwards.
+    auto const weights = SHiP::aegir::dimuon_boost_weights(
+        pythia.event, proton_target ? boost_pp_ : boost_pn_);
     return SHiP::aegir::extract_particles<SHiP::MCParticle>(
-        pythia.event, z_interaction, record_);
+        pythia.event, z_interaction, record_, weights);
   }
 
  private:
@@ -137,6 +143,8 @@ class FixedTargetSource {
   SHiP::aegir::record_mode record_;
   std::uint32_t seed_;
   double dimuon_br_factor_;
+  SHiP::aegir::DimuonBoost boost_pp_;
+  SHiP::aegir::DimuonBoost boost_pn_;
 };
 
 }  // namespace

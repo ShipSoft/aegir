@@ -25,6 +25,10 @@
   // (bare names resolve via $SHIPFIELD_ROOT/share/field/), the `map` inside
   // it, and optionally a `translation` [x, y, z] in mm placing the map's
   // origin in the global frame.
+  // Outside a map's grid the field keeps the value at the nearest node; add
+  // `{ outside_map: 'zero' }` to have none there, as the reconstruction (Trout)
+  // and FairShip do. With the default, a map whose border field is not zero
+  // gets a warning.
   field_map(magnets):: {
     cpp: 'field_map_provider',
     magnets: magnets,

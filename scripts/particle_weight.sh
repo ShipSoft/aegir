@@ -185,20 +185,25 @@ for i in range(reader.GetNEntries()):
     particles = list(view(i))
     by_track = {p.track_id: p for p in particles}
 
-    def from_boost(p):
-        """Whether p is, or descends from, a muon of gamma -> mu+ mu-."""
+    def boosts(p):
+        """How many boosted muon pairs p belongs to or descends from.
+
+        Each one divides the weight by the factor again, so a muon from a
+        conversion inside a boosted chain carries 1/factor**2.
+        """
+        n = 0
         while p is not None:
-            parent = by_track.get(p.parent_id)
-            # 15: G4EmProcessSubType fGammaConversionToMuMu
-            if abs(p.pdg_code) == 13 and p.creator_process == 15:
-                return True
-            p = parent
-        return False
+            # G4EmProcessSubType: 15 fGammaConversionToMuMu,
+            # 6 fAnnihilationToMuMu
+            if abs(p.pdg_code) == 13 and p.creator_process in (15, 6):
+                n += 1
+            p = by_track.get(p.parent_id)
+        return n
 
     for p in particles:
-        boosted = from_boost(p)
-        n_boosted += boosted
-        want = 1.0 / factor if boosted else 1.0
+        n = boosts(p)
+        n_boosted += n > 0
+        want = factor**-n
         if abs(p.weight - want) > 1e-12 * want:
             errors.append(
                 f"entry {i}: track {p.track_id} (pdg {p.pdg_code}) weight {p.weight}, expected {want}"
@@ -216,4 +221,4 @@ python3 "$workdir/check_mumu.py" "$workdir/mumu.root" "$factor"
 
 echo "particle weight passed: every SimParticle carries the weight of the"
 echo "primary it descends from, and so does every plane particle; muons from"
-echo "a boosted gamma -> mu+ mu- carry 1/mumu_prod_factor"
+echo "a boosted gamma -> mu+ mu- carry 1/mumu_prod_factor per boosted pair"

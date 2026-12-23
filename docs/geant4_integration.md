@@ -279,7 +279,9 @@ id_depth: 1 }`, as in the example below.
 
 For any other pattern, name the detector yourself with
 `{ pattern: ..., detector: ... }`, and add `id_depth` if the id is not on
-the volume itself (default `0`). `detector` is one of `UpstreamTagger`,
+the volume itself (default `0`). Write `name` instead of `pattern` to match
+only the logical volume of exactly that name, so that a short name does not
+also catch every volume that contains it. `detector` is one of `UpstreamTagger`,
 `SurroundTagger`, `StrawTubes`, `Calorimeter`, `TimingDetector` or
 `test_fixture` (id 99). Both kinds of entry can go in one list, and
 several entries can share a detector:
@@ -296,8 +298,21 @@ geometry: {
 },
 ```
 
-A pattern aegir doesn't know, an unknown detector name, an unknown key, or
-an `id_depth` that is not a whole number of 0 or more stops the job while
+Once Geant4 has built the geometry, the job logs, for each entry, how many
+logical volumes it labels and the first few of their names, and for each
+field region the volumes its field manager is attached to:
+
+```text
+geant4: sensitive_volumes pattern 'straw_gas' (detector 2, id_depth 1) labels 1 logical volume(s): straw_gas
+geant4: field region '<name>' (volume_pattern '<pattern>') is attached to <n> logical volume(s) and their daughters: <names>
+```
+
+A pattern that matches the wrong volumes then shows in the log rather than
+only as missing hits.
+
+A pattern aegir doesn't know, an unknown detector name, an unknown key, an
+entry with both `pattern` and `name`, or an `id_depth` that is not a whole
+number of 0 or more stops the job while
 the configuration is read, before Geant4 starts. An entry that labels no
 volume stops it once Geant4 has built the geometry: either its pattern
 matches no logical volume, or every volume it matches goes to an earlier

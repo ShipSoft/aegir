@@ -7,7 +7,9 @@
 # clear error instead of running to the end without hits for that detector:
 # one whose pattern matches no logical volume, and one whose volumes all go
 # to an earlier entry. A list where every entry labels a volume must still
-# run, so that the check is known not to reject good configurations.
+# run, so that the check is known not to reject good configurations, and log
+# which volumes each entry labels. An entry with `name` matches only the volume
+# of exactly that name.
 #
 # The geometry is a small GDML file written here: an air world holding one
 # silicon plane, logical volume "Plane".
@@ -115,12 +117,31 @@ write_workflow unmatched \
 write_workflow shadowed \
   "[{ pattern: 'Plane', detector: 'StrawTubes' },
     { pattern: 'Plan', detector: 'Calorimeter' }]"
+write_workflow named \
+  "[{ name: 'Plane', detector: 'StrawTubes' }]"
+write_workflow misnamed \
+  "[{ name: 'Plan', detector: 'StrawTubes' }]"
 
-if ! out=$(phlex -c <(jsonnet "$workdir/matched.jsonnet") 2>&1); then
-  echo "FAIL (matched): a list whose every entry labels a volume was rejected"
-  echo "$out"
-  failed=1
-fi
+# Runs workflow $1, which must succeed and log $2.
+expect_success() {
+  local out
+  if ! out=$(phlex -c <(jsonnet "$workdir/$1.jsonnet") 2>&1); then
+    echo "FAIL ($1): a list whose every entry labels a volume was rejected"
+    echo "$out"
+    failed=1
+  elif ! grep -qF "$2" <<<"$out"; then
+    echo "FAIL ($1): the job ran but did not log: $2"
+    echo "$out"
+    failed=1
+  fi
+}
+
+expect_success matched \
+  "sensitive_volumes pattern 'Plane' (detector 2, id_depth 0) labels 1 logical volume(s): Plane"
+expect_success named \
+  "sensitive_volumes name 'Plane' (detector 2, id_depth 0) labels 1 logical volume(s): Plane"
+expect_failure misnamed \
+  "sensitive_volumes entry #0 (counting from 0): name 'Plan' matches no logical volumes"
 expect_failure unmatched \
   "sensitive_volumes entry #1 (counting from 0): pattern 'NoSuchVolume' matches no logical volumes"
 expect_failure shadowed \

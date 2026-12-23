@@ -111,6 +111,25 @@ int main() {
   check(mixed.size() == 3 && mixed[1].id_depth == 0,
         "id_depth: 0 when an entry leaves it out");
 
+  // `name` matches one volume exactly; `pattern` matches by substring.
+  auto const exact = read_sensitive_volumes(config(R"({"sensitive_volumes": [
+      {"name": "straw_gas", "detector": "StrawTubes", "id_depth": 1},
+      {"pattern": "straw_gas", "detector": "StrawTubes"}]})"));
+  check(exact.size() == 2 && exact[0].exact &&
+            exact[0].pattern == "straw_gas" && exact[0].id_depth == 1 &&
+            !exact[1].exact && !mixed[0].exact,
+        "name: read as an exact match");
+  check(exact.size() == 2 && exact[0].matches("straw_gas") &&
+            !exact[0].matches("straw_gas_inner") &&
+            !exact[0].matches("big_straw_gas"),
+        "name: matches only that volume");
+  check(exact.size() == 2 && exact[1].matches("straw_gas_inner") &&
+            exact[1].matches("big_straw_gas"),
+        "pattern: matches by substring");
+  check(exact.size() == 2 && exact[0].describe() == "name 'straw_gas'" &&
+            exact[1].describe() == "pattern 'straw_gas'",
+        "describe: says which kind of entry it is");
+
   check(read_sensitive_volumes(config(R"({"sensitive_volumes": []})")).empty(),
         "an empty list");
 
@@ -132,8 +151,14 @@ int main() {
                     [{"pattern": "straw_gas", "detector": "Straws"}]})"),
         "an unknown detector");
   check(rejects(R"({"sensitive_volumes": [{"pattern": "straw_gas",
-                    "detector": "StrawTubes", "name": "straws"}]})"),
+                    "detector": "StrawTubes", "kind": "straws"}]})"),
         "an unknown key");
+  check(rejects(R"({"sensitive_volumes": [{"pattern": "straw_gas",
+                    "detector": "StrawTubes", "name": "straw_gas"}]})"),
+        "both a pattern and a name");
+  check(rejects(R"({"sensitive_volumes": [{"name": "", "detector":
+                    "StrawTubes"}]})"),
+        "an empty name");
   check(rejects(R"({"sensitive_volumes": [42]})"), "a number entry");
   check(rejects(R"({"sensitive_volumes": [{"pattern": "straw_gas",
                     "detector": "StrawTubes", "id_depth": -1}]})"),

@@ -22,6 +22,7 @@
 #include <G4SDManager.hh>
 #include <G4String.hh>
 #include <G4VUserDetectorConstruction.hh>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -90,8 +91,7 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     for (auto const* lv : detector_volumes()) {
       bool labelled = false;
       for (std::size_t i = 0; i < sensitive_volumes.size(); ++i) {
-        std::string_view const pattern{sensitive_volumes[i].pattern};
-        if (G4StrUtil::contains(lv->GetName(), pattern)) {
+        if (sensitive_volumes[i].matches(lv->GetName())) {
           matches_any[i] = true;
           if (!labelled) {
             labels_any[i] = true;
@@ -106,27 +106,73 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
       }
       // One error per entry: one that labels nothing either matches nothing
       // or matches only volumes that an earlier entry labels.
-      auto const& pattern = sensitive_volumes[i].pattern;
+      auto const entry = sensitive_volumes[i].describe();
       sensitive_volume_error(
           i, matches_any[i]
-                 ? std::format("pattern '{}' matches only volumes that an "
+                 ? std::format("{} matches only volumes that an "
                                "earlier entry already labels",
-                               pattern)
-                 : std::format("pattern '{}' matches no logical volumes",
-                               pattern));
+                               entry)
+                 : std::format("{} matches no logical volumes", entry));
     }
   }
 
-  // The `sensitive_volumes` entry of `lv`: the first one whose pattern its
-  // name contains, or null.
+  // The `sensitive_volumes` entry of `lv`: the first one that matches its
+  // name, or null.
   [[nodiscard]] SensitiveVolume const* sensitive_entry(
       G4LogicalVolume const* lv) const {
     for (auto const& sv : source_->sensitiveVolumes()) {
-      if (G4StrUtil::contains(lv->GetName(), std::string_view{sv.pattern})) {
+      if (sv.matches(lv->GetName())) {
         return &sv;
       }
     }
     return nullptr;
+  }
+
+  // Logs, once per job, which logical volumes each sensitive_volumes entry
+  // and each field region was attached to, so that a pattern matching the
+  // wrong volumes shows in the log rather than only as missing hits.
+  void log_attachments() const {
+    auto const listed = [](std::vector<std::string> const& names) {
+      constexpr std::size_t kShown = 5;
+      std::string list;
+      for (std::size_t i = 0; i < names.size() && i < kShown; ++i) {
+        list += (i == 0 ? "" : ", ") + names[i];
+      }
+      if (names.size() > kShown) {
+        list += std::format(" and {} more", names.size() - kShown);
+      }
+      return list;
+    };
+    auto const& entries = source_->sensitiveVolumes();
+    std::vector<std::vector<std::string>> labelled(entries.size());
+    for (auto const& [lv, _] : sensitive_.volumes) {
+      auto const* sv = sensitive_entry(lv);
+      labelled.at(static_cast<std::size_t>(sv - entries.data()))
+          .emplace_back(lv->GetName());
+    }
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      std::ranges::sort(labelled[i]);
+      spdlog::info(
+          "geant4: sensitive_volumes {} (detector {}, id_depth {}) labels {} "
+          "logical volume(s): {}",
+          entries[i].describe(), entries[i].detector_id, entries[i].id_depth,
+          labelled[i].size(), listed(labelled[i]));
+    }
+    auto const volumes = detector_volumes();
+    for (auto const& fr : field_source_->regions()) {
+      std::vector<std::string> names;
+      for (auto const* lv : volumes) {
+        if (G4StrUtil::contains(lv->GetName(),
+                                std::string_view{fr.volume_pattern})) {
+          names.emplace_back(lv->GetName());
+        }
+      }
+      std::ranges::sort(names);
+      spdlog::info(
+          "geant4: field region '{}' (volume_pattern '{}') is attached to {} "
+          "logical volume(s) and their daughters: {}",
+          fr.name, fr.volume_pattern, names.size(), listed(names));
+    }
   }
 
   // Matches the sensitive_volumes patterns against the detector volumes.
@@ -250,6 +296,7 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     // labelling no volume fails with its own message, before the id checks.
     check_sensitive_volumes();
     match_sensitive_volumes();
+    log_attachments();
     check_sensitive_ids(world);
 
     return world;

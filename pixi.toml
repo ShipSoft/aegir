@@ -39,7 +39,8 @@ field-service-tools = ">=0.6.1,<0.7"
 # The SHiP muon shield and spectrometer maps with their placements.json, read by
 # workflows/gun_st_field.jsonnet.
 ship-field-maps = ">=0.1"
-phlex = ">=0.4.1"
+# phlex 0.5 changed the API aegir uses; lift the cap once aegir is ported.
+phlex = ">=0.4.1,<0.5"
 root = ">=6.42"
 # aegir/phlex are C++23 — pull the matching ROOT build variant.
 root_cxx_standard = "==23"

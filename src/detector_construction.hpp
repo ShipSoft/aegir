@@ -336,11 +336,11 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
               ids.detector_id, ids.id_depth, sensitive_.untagged_copy_number,
               ke_threshold_);
         } else if (sd_mode_ == SDMode::merged) {
-          sd = new MergedScoringSD(
-              std::format("MergedScoringSD_{}_{}", ids.detector_id,
-                          ids.id_depth),
-              ids.detector_id, ids.id_depth, sensitive_.untagged_copy_number,
-              merge_across_tracks_);
+          sd = new MergedScoringSD(std::format("MergedScoringSD_{}_{}",
+                                               ids.detector_id, ids.id_depth),
+                                   ids.detector_id, ids.id_depth,
+                                   sensitive_.untagged_copy_number,
+                                   merge_across_tracks_);
         } else {
           sd = new ScoringSD(
               std::format("ScoringSD_{}_{}", ids.detector_id, ids.id_depth),

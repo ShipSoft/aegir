@@ -185,8 +185,8 @@ class ScoringSD : public G4VSensitiveDetector {
 // are members, not thread_local.
 class MergedScoringSD : public G4VSensitiveDetector {
  public:
-  MergedScoringSD(G4String const& name, std::int32_t detector_id,
-                  int id_depth, std::optional<int> untagged_copy_number,
+  MergedScoringSD(G4String const& name, std::int32_t detector_id, int id_depth,
+                  std::optional<int> untagged_copy_number,
                   bool merge_across_tracks = false)
       : G4VSensitiveDetector(name),
         detector_id_{detector_id},

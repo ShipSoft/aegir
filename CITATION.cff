@@ -3,7 +3,8 @@ message: If you use this software, please cite it as below.
 title: aegir
 version: 0.6.0
 date-released: "2026-11-27"
-url: https://github.com/ShipSoft/aegir
+doi: 10.5281/zenodo.20750366
+url: https://doi.org/10.5281/zenodo.20750366
 repository-code: https://github.com/ShipSoft/aegir
 type: software
 license: LGPL-3.0-or-later

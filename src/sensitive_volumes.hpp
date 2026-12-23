@@ -42,8 +42,7 @@ struct SensitiveVolume {
 
   /// Whether a logical volume called `volume_name` belongs to this entry.
   [[nodiscard]] bool matches(std::string_view volume_name) const {
-    return exact ? volume_name == pattern
-                 : volume_name.find(pattern) != std::string_view::npos;
+    return exact ? volume_name == pattern : volume_name.contains(pattern);
   }
 
   /// The entry as it reads in the configuration, for messages.

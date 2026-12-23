@@ -7,7 +7,9 @@
 // Runs one event per decay in an EventCalc-SHiP .dat record, so a job reading
 // it with eventcalc_source does not need its event count up front. The decays
 // are counted by parsing the file with the same reader eventcalc_source uses,
-// so the two always agree on what is a decay. Configure it with the same file
+// so the two always agree on what is a decay. A file with no decay rows
+// stops the job, as it does eventcalc_source, rather than running no events:
+// it is most likely not an EventCalc record. Configure it with the same file
 // and first entry as the source block (lib.eventcalc_input does this):
 //
 //   driver: {

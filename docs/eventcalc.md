@@ -92,7 +92,10 @@ Events are read in order: workflow event *N* is decay `first_entry + N` of
 the file, counting decays from 0. The summary line, the block headers and
 blank lines are not decays, so this is not a line number.
 With a fixed event count from another driver, requesting more events than the
-file holds is an error, not silently empty events.
+file holds is an error, not silently empty events. A file with no decay rows
+is an error too, since it is most likely not an EventCalc record. The
+`eventcalc_entries` driver stops the job on one, where an empty RNTuple or
+TTree runs no events.
 
 Unlike `genie_reader_source`, the reader is immutable once constructed, so
 events are served with unlimited concurrency and the multi-threaded workflows

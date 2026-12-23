@@ -13,8 +13,12 @@
 // generate_layers; the source adds `skip` (its `first_entry`) to find the
 // entry.
 //
-// An empty file runs no events, with a warning; a `skip` past the end of a
-// file that has entries is an error.
+// An empty RNTuple or TTree runs no events, with a warning: an earlier stage
+// that drops empty events can write one. A `skip` past the end of a file that
+// has entries is an error. An EventCalc file never gets here empty, since
+// eventcalc_entries counts with eventcalc::Reader, which rejects a file with
+// no decay rows: such a file is most likely not an EventCalc record at all,
+// and no aegir stage writes one.
 //
 // Configuration keys read here: `skip` (default 0) and `events` (optional).
 
@@ -48,8 +52,8 @@ namespace SHiP::aegir {
     throw std::runtime_error(driver + ": 'events' must be positive, got " +
                              std::to_string(*cap));
   }
-  // An empty file is a normal outcome of an earlier stage that drops empty
-  // events, so it runs no events rather than failing the job.
+  // An empty RNTuple or TTree is a normal outcome of an earlier stage that
+  // drops empty events, so it runs no events rather than failing the job.
   if (entries == 0) {
     spdlog::warn("{}: '{}' has no entries; running no events", driver, file);
     return 0;

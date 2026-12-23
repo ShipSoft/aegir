@@ -620,6 +620,7 @@ class ScoringPlaneSD : public G4VSensitiveDetector {
       SHiP::view::set_energy(at_plane,
                              SHiP::aegir::clhep::energy(pre->GetTotalEnergy()));
       at_plane.time = hit.time;
+      at_plane.weight = track->GetWeight();
       tl_recorded_tracks.push_back(
           {.track_id = track->GetTrackID(), .particle = std::move(at_plane)});
     }

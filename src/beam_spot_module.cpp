@@ -255,12 +255,12 @@ Model read_model(phlex::configuration const& config) {
 }  // namespace
 
 PHLEX_REGISTER_ALGORITHMS(m, config) {
-  using namespace phlex;
   auto const from =
       config.get<std::string>("particles_from", std::string{"mc_particles"});
   auto const spot = m.make<BeamSpot>(read_model(config));
-  spot.transform("smear", &BeamSpot::apply, concurrency::unlimited)
-      .input_family(product_selector{.creator = experimental::identifier{from},
-                                     .layer = "event"_id})
+  spot.transform("smear", &BeamSpot::apply, phlex::concurrency::unlimited)
+      .input_family(phlex::product_selector{
+          .creator = phlex::experimental::identifier{from},
+          .layer = "event"_id})
       .output_product_suffixes("particles");
 }

@@ -78,8 +78,8 @@
       // The SBT's liquid-scintillator cells. Their aluminium walls share the
       // prefix, so this matches them too (ShipSoft/geometry#173). Neither
       // carries a tag (ShipSoft/geometry#169), so their hits get
-      // geometry_node_id -1; each cell is a logical volume of its own, placed
-      // once, so aegir has no shared placements to warn about.
+      // geometry_node_id -1. Each cell is a logical volume of its own, placed
+      // once, but all of them give -1, so aegir warns once for the detector.
       { pattern: '/SHiP/decay_volume/sbt/sensors', detector: 'SurroundTagger' },
       // The straw gas, not the straw_wall around it. Every straw's gas has
       // the same tag; the straw's id is on its wall, one level up.

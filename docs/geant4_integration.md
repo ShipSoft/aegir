@@ -341,11 +341,14 @@ above numbers the regions, so no `id_depth` tells all the tiles apart: their
 hits carry the tile's index in its region. The SBT cells, the calorimeter's
 fibre cores and bars carry no tag at all, so their hits get `-1`; the
 calorimeter digitisation finds the channel from the hit position instead.
-Every job using this list therefore logs 74 warnings about shared ids: one
+Every job using this list therefore logs 77 warnings about shared ids: one
 for each tile volume and one for each of the calorimeter's 72 logical
-volumes (48 fibre-core, 12 `wide_pvt`, 12 `thin_ps`). The SBT cells are
-not among them, since each cell is a logical volume of its own, placed once,
-and the check compares the placements of one volume. With
+volumes (48 fibre-core, 12 `wide_pvt`, 12 `thin_ps`), where placements of
+one volume share an id, and three more where volumes of one detector give
+the same ids: the fine and coarse tiles, the SBT cells (each a logical
+volume of its own, placed once, all with `-1`) and the calorimeter's
+volumes. Hits are told apart by `detector_id` and `geometry_node_id`, so
+either kind of collision makes them indistinguishable. With
 `strict_node_ids: true` these jobs stop, so no workflow sets it until the
 geometry tags the volumes. This is tracked in
 [ShipSoft/geometry#169](https://github.com/ShipSoft/geometry/issues/169)

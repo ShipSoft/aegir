@@ -22,7 +22,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -81,22 +83,35 @@ struct SensitiveVolumeIds {
   std::optional<int> untagged_copy_number;
 };
 
-/// What check_id_depths() found for one sensitive logical volume.
+/// What check_id_depths() found for one sensitive logical volume, or, for
+/// `shared_across`, for several of the same detector.
 struct IdDepthFinding {
   enum class Kind : std::uint8_t {
     too_deep,  ///< in some placement, id_depth reaches above the world
     shared,    ///< some placements get an id that another placement gets too
+    /// Placements of different logical volumes of one detector get the same
+    /// id. Hits are told apart by (detector_id, geometry_node_id), so theirs
+    /// cannot be.
+    shared_across,
   };
   Kind kind;
+  /// For `shared_across`, the first of the volumes by name.
   G4LogicalVolume const* volume;
   int id_depth;
   std::size_t placements;  ///< placements of the volume, replica copies too
   /// For `shared`: how many placements get an id that another one gets too.
+  /// For `shared_across`: how many ids two or more of the volumes give.
   std::size_t sharing;
   /// For `shared`: the id the most placements share (the lowest on a tie),
-  /// and how many get it. Unset for `too_deep`.
+  /// and how many get it. For `shared_across`: the lowest id the volumes
+  /// share, and how many placements of all of them get it. Unset for
+  /// `too_deep`.
   std::optional<std::int32_t> id;
   std::size_t id_placements;
+  /// For `shared_across`: the detector, and the volumes after `volume` whose
+  /// ids collide with another's, by name. Empty otherwise.
+  std::int32_t detector_id = 0;
+  std::vector<G4LogicalVolume const*> others = {};
 };
 
 namespace detail {
@@ -241,8 +256,10 @@ class IdDepthWalk {
 /// ones, and copies of a replica or parameterised volume on the way to the
 /// id level, which all read the same id. Where the id level is itself a
 /// replica or parameterised volume, its copies are numbered by index, 0 to
-/// its multiplicity - 1, and compared like placements. Findings are ordered
-/// by volume name.
+/// its multiplicity - 1, and compared like placements. Placements of
+/// different volumes of the same detector that get the same id are reported
+/// as one `shared_across` finding per detector. Findings are ordered by
+/// volume name.
 [[nodiscard]] inline std::vector<IdDepthFinding> check_id_depths(
     G4VPhysicalVolume const* world, SensitiveVolumeIds const& sensitive) {
   detail::IdDepthWalk walk{sensitive};
@@ -282,10 +299,67 @@ class IdDepthWalk {
       findings.push_back(finding);
     }
   }
-  std::ranges::sort(findings, {},
-                    [](IdDepthFinding const& f) -> std::string const& {
-                      return f.volume->GetName();
-                    });
+
+  // Ids across the volumes of each detector, ordered so the report is stable:
+  // per detector and id, the placements of each volume that get it.
+  auto const by_name = [](G4LogicalVolume const* a, G4LogicalVolume const* b) {
+    return a->GetName() < b->GetName();
+  };
+  using Owners = std::map<G4LogicalVolume*, std::size_t, decltype(by_name)>;
+  std::map<std::int32_t, std::map<std::int32_t, Owners>> per_detector;
+  for (auto const& [lv, state] : walk.states()) {
+    if (state.too_deep) {
+      continue;
+    }
+    auto const detector = sensitive.volumes.at(lv).detector_id;
+    for (auto const& [id, count] : state.per_id) {
+      per_detector[detector].try_emplace(id, by_name).first->second[lv] +=
+          count;
+    }
+  }
+  for (auto const& [detector, ids] : per_detector) {
+    std::set<G4LogicalVolume*, decltype(by_name)> involved{by_name};
+    IdDepthFinding finding{.kind = IdDepthFinding::Kind::shared_across,
+                           .volume = nullptr,
+                           .id_depth = 0,
+                           .placements = 0,
+                           .sharing = 0,
+                           .id = std::nullopt,
+                           .id_placements = 0,
+                           .detector_id = detector};
+    for (auto const& [id, owners] : ids) {
+      if (owners.size() < 2) {
+        continue;
+      }
+      ++finding.sharing;
+      if (!finding.id) {
+        finding.id = id;
+        for (auto const& [lv, count] : owners) {
+          finding.id_placements += count;
+        }
+      }
+      for (auto const& [lv, count] : owners) {
+        involved.insert(lv);
+      }
+    }
+    if (finding.sharing == 0) {
+      continue;
+    }
+    finding.volume = *involved.begin();
+    finding.id_depth = sensitive.volumes.at(*involved.begin()).id_depth;
+    for (auto* lv : involved) {
+      finding.placements += walk.states().at(lv).placements;
+      if (lv != finding.volume) {
+        finding.others.push_back(lv);
+      }
+    }
+    findings.push_back(std::move(finding));
+  }
+
+  std::ranges::sort(findings, {}, [](IdDepthFinding const& f) {
+    return std::pair<std::string const&, IdDepthFinding::Kind>{
+        f.volume->GetName(), f.kind};
+  });
   return findings;
 }
 

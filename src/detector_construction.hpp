@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -323,18 +324,30 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
   void ConstructSDandField() override {
     // Construct() matched and checked the sensitive volumes and field regions
     // before any worker thread runs this; nothing here can fail.
-    G4VSensitiveDetector* sd = nullptr;
-    if (sd_mode_ == SDMode::crossing) {
-      sd = new CrossingSD("CrossingSD", &sensitive_, ke_threshold_);
-    } else if (sd_mode_ == SDMode::merged) {
-      sd = new MergedScoringSD("MergedScoringSD", &sensitive_,
-                               merge_across_tracks_);
-    } else {
-      sd = new ScoringSD("ScoringSD", &sensitive_);
-    }
-    G4SDManager::GetSDMpointer()->AddNewDetector(sd);
-
-    for (auto const& [lv, _] : sensitive_.volumes) {
+    // Create one SD per unique (detector_id, id_depth) pair so ProcessHits
+    // reads scalar fields directly without a per-step hash-map lookup.
+    std::map<std::pair<std::int32_t, int>, G4VSensitiveDetector*> sds;
+    for (auto const& [lv, ids] : sensitive_.volumes) {
+      auto& sd = sds[{ids.detector_id, ids.id_depth}];
+      if (sd == nullptr) {
+        if (sd_mode_ == SDMode::crossing) {
+          sd = new CrossingSD(
+              std::format("CrossingSD_{}_{}", ids.detector_id, ids.id_depth),
+              ids.detector_id, ids.id_depth, sensitive_.untagged_copy_number,
+              ke_threshold_);
+        } else if (sd_mode_ == SDMode::merged) {
+          sd = new MergedScoringSD(std::format("MergedScoringSD_{}_{}",
+                                               ids.detector_id, ids.id_depth),
+                                   ids.detector_id, ids.id_depth,
+                                   sensitive_.untagged_copy_number,
+                                   merge_across_tracks_);
+        } else {
+          sd = new ScoringSD(
+              std::format("ScoringSD_{}_{}", ids.detector_id, ids.id_depth),
+              ids.detector_id, ids.id_depth, sensitive_.untagged_copy_number);
+        }
+        G4SDManager::GetSDMpointer()->AddNewDetector(sd);
+      }
       lv->SetSensitiveDetector(sd);
     }
 

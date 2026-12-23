@@ -199,10 +199,11 @@ class IdDepthWalk {
   // that the walk skips the subtrees that hold none. Answers are kept per
   // logical volume, each worked out once its daughters' are known.
   bool leads_to_sensitive(G4LogicalVolume* root) {
-    std::vector<std::pair<G4LogicalVolume*, std::size_t>> pending;
-    if (!leads_.contains(root)) {
-      pending.emplace_back(root, 0);
+    if (auto const it = leads_.find(root); it != leads_.end()) {
+      return it->second;
     }
+    std::vector<std::pair<G4LogicalVolume*, std::size_t>> pending;
+    pending.emplace_back(root, 0);
     while (!pending.empty()) {
       auto const [lv, next] = pending.back();
       if (next < lv->GetNoDaughters()) {

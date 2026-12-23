@@ -8,7 +8,10 @@
 # once with the map given as a magnet list and once through a placement
 # manifest, and check the 20 GeV μ− lands where the analytic circle puts it at each
 # scoring plane. Catches a field-service update that breaks map loading or
-# evaluation, which the no-field tests would not notice.
+# evaluation, which the no-field tests would not notice. Then a map that ends
+# at z = 0, between the gun and the planes: with outside_map 'clamp' its edge
+# field bends the muon on, along the same circle, and the job warns; with
+# 'zero' the muon goes straight once it leaves the map.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
 set -euo pipefail
 
@@ -55,8 +58,22 @@ import sys
 import ROOT
 
 path = sys.argv[1]
+# With a second argument, the field ends at that z [mm] and the muon goes
+# straight from there.
+z_exit = float(sys.argv[2]) if len(sys.argv) > 2 else None
 x0, z_gun = 200.0, -2000.0  # gun offset and vertex [mm]
 radius = 20.0 / (0.3 * 0.5) * 1000.0  # 20 GeV/c in 0.5 T [mm]
+
+
+def deflection(length):
+    """Exact deflection after `length` mm along z from the gun."""
+    if z_exit is None or length <= z_exit - z_gun:
+        return radius - math.sqrt(radius**2 - length**2)
+    # A straight line from the exit point, along the direction there.
+    l_exit = z_exit - z_gun
+    slope = l_exit / math.sqrt(radius**2 - l_exit**2)
+    return deflection(l_exit) + slope * (length - l_exit)
+
 
 reader = ROOT.RNTupleReader.Open("events", path)
 view = reader.GetView["std::vector<SHiP::SimHit>"]("sim_hits")
@@ -77,7 +94,7 @@ if not ok:
     print(f"expected muon hits on 5 planes, got {sorted(xs)}")
 for plane in sorted(xs):
     length = plane * 1000.0 - z_gun
-    expected = radius - math.sqrt(radius**2 - length**2)
+    expected = deflection(length)
     got = sum(xs[plane]) / len(xs[plane]) - x0
     good = abs(got - expected) <= 0.01 * expected
     ok = ok and good
@@ -91,5 +108,42 @@ EOF
 
 python3 "$workdir/check_deflection.py" "$workdir/gun_st_field_smoke.root"
 python3 "$workdir/check_deflection.py" "$workdir/manifest/gun_st_field_smoke.root"
+
+# The same 0.5 T, but only up to z = 0: the gun at z = -2 m is inside the map,
+# the scoring planes downstream of it are outside.
+generate_constant_fieldmap "$workdir/half_05T_y.root" half_05T_y \
+  0 0.5 0 -5000 5000 -5000 5000 -20000 0
+run_half() { # $1 = outside_map, $2 = run directory
+  mkdir "$workdir/$2"
+  (cd "$workdir/$2" && phlex -c <(jsonnet -J "$workflows" -e "
+    local lib = import 'lib.libsonnet';
+    (import 'gun_st_field_smoke.jsonnet')() {
+      resources+: {
+        field: lib.field_map([{
+          name: 'HalfField', volume_pattern: 'World',
+          file: '$workdir/half_05T_y.root', map: 'half_05T_y',
+        }]) { outside_map: '$1' },
+      },
+    }") >"$workdir/$2.log" 2>&1) || {
+    cat "$workdir/$2.log"
+    exit 1
+  }
+}
+warning="map 'half_05T_y' in"
+run_half clamp clamp
+grep -qF "$warning" "$workdir/clamp.log" || {
+  cat "$workdir/clamp.log"
+  echo "FAIL: no warning about the field on the border of the clamped map"
+  exit 1
+}
+python3 "$workdir/check_deflection.py" "$workdir/clamp/gun_st_field_smoke.root"
+run_half zero zero
+if grep -qF "$warning" "$workdir/zero.log"; then
+  echo "FAIL: the border warning appears with outside_map 'zero'"
+  exit 1
+fi
+python3 "$workdir/check_deflection.py" "$workdir/zero/gun_st_field_smoke.root" 0
+
 echo "field deflection passed: muon follows the analytic circle in 0.5 T, with the
-map given as a magnet list and through a placement manifest"
+map given as a magnet list and through a placement manifest; outside a map it
+keeps the edge field with outside_map 'clamp' and none with 'zero'"

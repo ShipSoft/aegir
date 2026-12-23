@@ -742,8 +742,8 @@ class Geant4Sim {
       detector_->ConstructParallelSD();
 
       auto* evt_mgr = kernel->GetEventManager();
-      evt_mgr->SetUserAction(
-          new TrackingAction(cfg_.particle_ke_cut, record_particles_));
+      evt_mgr->SetUserAction(new TrackingAction(
+          cfg_.particle_ke_cut, record_particles_, cfg_.mumu_prod_factor));
       if (cfg_.energy_cut) {
         evt_mgr->SetUserAction(new EnergyCutAction(cfg_.energy_cut_threshold));
       }

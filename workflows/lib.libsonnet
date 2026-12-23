@@ -149,8 +149,10 @@
     interaction_length: 191.9,  // mm
     tau0_threshold: 1.0,  // mm/c
     record: 'final_state',
-    // Important note for reweighting: the boost is ONLY applied to primary processes in
-    // Pythia, and not to secondary processes in Geant4
+    // The boost applies only to the mesons Pythia decays, not to those
+    // produced in Geant4. The products of a boosted decay are weighted back
+    // (MCParticle::weight): 1/factor for a mu+ mu- channel, and the inverse of
+    // the other channels' scale for any other.
     dimuon_br_factor: 1.0,  // boost in branching fractions of light resonances to dimuons
   },
 

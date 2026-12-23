@@ -10,7 +10,9 @@
 #include <G4LogicalVolume.hh>
 #include <G4Step.hh>
 #include <G4StepPoint.hh>
+#include <G4SteppingManager.hh>
 #include <G4Track.hh>
+#include <G4TrackingManager.hh>
 #include <G4UserStackingAction.hh>
 #include <G4UserSteppingAction.hh>
 #include <G4UserTrackingAction.hh>
@@ -402,12 +404,39 @@ class TrackingAction : public G4UserTrackingAction {
  public:
   // keep_lineage: record the tracks below particle_ke_cut in tl_lineage
   // instead of dropping them, for the ancestry of recorded plane particles.
+  // mumu_prod_factor: the factor the gamma -> mu+ mu- and e+ e- -> mu+ mu-
+  // cross-sections were scaled by; the muons they produce are weighted by
+  // its inverse.
   explicit TrackingAction(SHiP::Energy particle_ke_cut = SHiP::Energy::zero(),
-                          bool keep_lineage = false)
+                          bool keep_lineage = false,
+                          double mumu_prod_factor = 1.0)
       : particle_ke_cut_{SHiP::aegir::clhep::g4(particle_ke_cut)},
-        keep_lineage_{keep_lineage} {}
+        keep_lineage_{keep_lineage},
+        mumu_prod_factor_{mumu_prod_factor} {}
 
   void PreUserTrackingAction(const G4Track* track) override {
+    // Geant4 scales these cross-sections without weighting the products, so
+    // weight the muons back here, before anything records the weight. Their
+    // own secondaries then inherit it. 1/factor undoes the boost as long as
+    // the process stays rare, which it is by a wide margin for muon pairs.
+    if (mumu_prod_factor_ != 1.0) {
+      if (auto const* creator = track->GetCreatorProcess();
+          creator != nullptr &&
+          (creator->GetProcessName() == "GammaToMuPair" ||
+           creator->GetProcessName() == "AnnihiToMuPair")) {
+        double const weight = track->GetWeight() / mumu_prod_factor_;
+        fpTrackingManager->GetTrack()->SetWeight(weight);
+        // The stepping manager has already copied the old weight into the
+        // step points, and copies it back to the track after the first step,
+        // so set it there too.
+        if (auto const* step =
+                fpTrackingManager->GetSteppingManager()->GetStep()) {
+          step->GetPreStepPoint()->SetWeight(weight);
+          step->GetPostStepPoint()->SetWeight(weight);
+        }
+      }
+    }
+
     auto* particles = &tl_particles;
     auto* index = &tl_track_map;
     if (particle_ke_cut_ > 0 && track->GetParentID() != 0 &&
@@ -454,6 +483,7 @@ class TrackingAction : public G4UserTrackingAction {
  private:
   double particle_ke_cut_;  // Geant4 internal units
   bool keep_lineage_;
+  double mumu_prod_factor_;
 };
 
 // Keep only the particles that left a hit and every ancestor of those, as

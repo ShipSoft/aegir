@@ -8,6 +8,8 @@
 # two muons per event with different weights, as in FairShip muon-background
 # samples, and none of them 1, the default. A second job records the tracks
 # reaching a scoring plane, whose plane_particles must keep those weights too.
+# A third job boosts gamma -> mu+ mu- with mumu_prod_factor: the muons it
+# produces, and everything descending from them, must carry 1/factor.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
 set -euo pipefail
 
@@ -153,5 +155,65 @@ phlex -c <(jsonnet -J "$workflows" \
   "$workdir/plane.jsonnet")
 python3 "$workdir/check_plane.py" "$workdir/plane.root"
 
+# 20 GeV photons with the gamma -> mu+ mu- cross-section scaled up, so that
+# a few of their conversions in the planes give muon pairs.
+factor=20000
+cat >"$workdir/mumu.jsonnet" <<JSONNET
+local lib = import 'lib.libsonnet';
+{
+  stage: lib.stage,
+  driver: lib.driver(10),
+  resources: { field: lib.null_field, geometry: lib.builtin_geometry },
+  sources: { gun: lib.gun { pdg: 22, p_min: 20.0, p_max: 20.0, max_theta: 0.0 } },
+  modules: {
+    geant4: lib.geant4 { gamma_to_mumu: true, mumu_prod_factor: $factor },
+    output: lib.full_output('$workdir/mumu.root', '$workdir/mumu_valid.root', 10),
+  },
+}
+JSONNET
+cat >"$workdir/check_mumu.py" <<'PY'
+import os
+import sys
+
+import ROOT
+
+path, factor = sys.argv[1], float(sys.argv[2])
+reader = ROOT.RNTupleReader.Open("events", path)
+view = reader.GetView["std::vector<SHiP::SimParticle>"]("sim_particles")
+errors, n_boosted = [], 0
+for i in range(reader.GetNEntries()):
+    particles = list(view(i))
+    by_track = {p.track_id: p for p in particles}
+
+    def from_boost(p):
+        """Whether p is, or descends from, a muon of gamma -> mu+ mu-."""
+        while p is not None:
+            parent = by_track.get(p.parent_id)
+            # 15: G4EmProcessSubType fGammaConversionToMuMu
+            if abs(p.pdg_code) == 13 and p.creator_process == 15:
+                return True
+            p = parent
+        return False
+
+    for p in particles:
+        boosted = from_boost(p)
+        n_boosted += boosted
+        want = 1.0 / factor if boosted else 1.0
+        if abs(p.weight - want) > 1e-12 * want:
+            errors.append(
+                f"entry {i}: track {p.track_id} (pdg {p.pdg_code}) weight {p.weight}, expected {want}"
+            )
+if n_boosted == 0:
+    errors.append("no muon pair was produced")
+for e in errors[:10]:
+    print(e)
+print(f"{n_boosted} particles from boosted muon pairs")
+sys.stdout.flush()
+os._exit(1 if errors else 0)
+PY
+phlex -c <(jsonnet -J "$workflows" "$workdir/mumu.jsonnet")
+python3 "$workdir/check_mumu.py" "$workdir/mumu.root" "$factor"
+
 echo "particle weight passed: every SimParticle carries the weight of the"
-echo "primary it descends from, and so does every plane particle"
+echo "primary it descends from, and so does every plane particle; muons from"
+echo "a boosted gamma -> mu+ mu- carry 1/mumu_prod_factor"

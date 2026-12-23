@@ -15,8 +15,12 @@
 #include <Pythia8/Pythia.h>
 
 #include <SHiP/Units.hpp>
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <map>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -90,10 +94,34 @@ std::pair<double, double> open_and_dimuon_br(Entry& entry) {
   return {br_open, br_mumu};
 }
 
+/// What boost_dimuon_branching_ratios() changed, to weight the particles of
+/// an event back: a boosted meson's mu+ mu- channels were scaled by `factor`
+/// and its other open channels by `other_scale[pdg]`, so that they still sum
+/// to the same total.
+struct DimuonBoost {
+  double factor = 1.0;
+  std::map<int, double> other_scale;
+
+  /// Weight of the products of a decay of `pdg`, 1 for a meson that was not
+  /// boosted: the inverse of the scale its channel was given.
+  [[nodiscard]] double decay_weight(int pdg, bool to_mumu) const {
+    auto const it = other_scale.find(pdg);
+    if (it == other_scale.end()) {
+      return 1.0;
+    }
+    return 1.0 / (to_mumu ? factor : it->second);
+  }
+};
+
+/// Scale the mu+ mu- branching ratios of the light vector and pseudoscalar
+/// mesons by `boost`, and their other open channels so that the total stays
+/// the same. Returns the scales, from which dimuon_boost_weights() weights
+/// the decay products back.
 template <typename Pythia>
-void boost_dimuon_branching_ratios(Pythia& pythia, double boost) {
+DimuonBoost boost_dimuon_branching_ratios(Pythia& pythia, double boost) {
+  DimuonBoost applied{.factor = boost, .other_scale = {}};
   if (boost == 1.0) {
-    return;
+    return applied;
   }
   if (boost <= 0.0) {
     throw std::runtime_error(
@@ -126,7 +154,46 @@ void boost_dimuon_branching_ratios(Pythia& pythia, double boost) {
         ch.bRatio(ch.bRatio() * (ch.contains(13, -13) ? boost : other_scale));
       }
     }
+    applied.other_scale.emplace(pdg, other_scale);
   }
+  return applied;
+}
+
+/// Per entry of a Pythia event record, the weight that undoes `boost`: the
+/// products of a boosted meson's decay, and everything descending from them,
+/// get the inverse of the scale of the channel the meson took (1/factor for a
+/// mu+ mu- channel, 1/other_scale for any other), so that every distribution
+/// built with the weights is that of the unboosted sample. Everything else
+/// keeps weight 1. A channel counts as mu+ mu- when the decay products include
+/// both, as for the branching ratios (mu+ mu- gamma does too).
+[[nodiscard]] inline std::vector<double> dimuon_boost_weights(
+    Pythia8::Event const& event, DimuonBoost const& boost) {
+  std::vector<double> weights(static_cast<std::size_t>(event.size()), 1.0);
+  if (boost.other_scale.empty()) {
+    return weights;
+  }
+  // Pythia appends the products of a decay after the decaying particle, so
+  // the mother's weight is known when its products are reached.
+  for (int i = 1; i < event.size(); ++i) {
+    auto const& p = event[i];
+    int const m = p.mother1();
+    if (m <= 0 || m >= i) {
+      continue;
+    }
+    auto const& mother = event[m];
+    double w = weights[static_cast<std::size_t>(m)];
+    // Status 91: a product of a normal particle decay.
+    if (p.statusAbs() == 91) {
+      auto const daughters = mother.daughterList();
+      auto const has = [&](int id) {
+        return std::ranges::any_of(daughters,
+                                   [&](int d) { return event[d].id() == id; });
+      };
+      w *= boost.decay_weight(mother.id(), has(13) && has(-13));
+    }
+    weights[static_cast<std::size_t>(i)] = w;
+  }
+  return weights;
 }
 
 // Advance the generator to its next event, retrying transient failures.
@@ -175,10 +242,15 @@ void next_event(Pythia& pythia, std::string_view source_name,
 //
 // mother_id is then the first surviving mother, or -1 when none survived,
 // which keeps it equal to mothers.front() as the data model requires.
+//
+// `weights`, if given, holds a weight per entry of the record (see
+// dimuon_boost_weights()) and becomes MCParticle::weight, where the
+// MCParticle type has one.
 template <typename MCParticle>
 std::vector<MCParticle> extract_particles(
     Pythia8::Event const& event, SHiP::Length z_offset = SHiP::Length::zero(),
-    record_mode mode = record_mode::final_state) {
+    record_mode mode = record_mode::final_state,
+    std::span<double const> weights = {}) {
   namespace su = SHiP::units;
   std::vector<MCParticle> particles;
   particles.reserve(event.size());
@@ -211,6 +283,11 @@ std::vector<MCParticle> extract_particles(
     // mm/c -> ns via the exact definition of c (no hand-typed constant).
     mc.time = (p.tProd() * su::mm_per_c).numerical_value_in(su::ns);
     mc.status = p.statusHepMC();
+    if constexpr (requires { mc.weight; }) {
+      if (!weights.empty()) {
+        mc.weight = weights[static_cast<std::size_t>(i)];
+      }
+    }
     // Record indices for now; remapped below, once out_index is complete.
     for (int const m : p.motherList()) {
       mc.mothers.push_back(m);

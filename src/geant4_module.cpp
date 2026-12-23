@@ -132,6 +132,10 @@ class DirectActionInit : public G4VUserActionInitialization {
 // state is bound to the thread that built it, so there is one Worker per
 // thread; Geant4Sim owns them and hands each to its own thread.
 struct Worker {
+  // this_thread_serial() of the thread that owns this slot, 0 before first
+  // use. oneTBB finds a thread's slot by its OS thread id, which a new thread
+  // can inherit from one that has exited.
+  std::uint64_t owner = 0;
   // G4 worker kernel (leaked at shutdown — G4 singleton teardown is unsafe).
   G4WorkerRunManagerKernel* kernel = nullptr;
   // Sticky worker init error: if init_worker() throws partway through, the
@@ -152,6 +156,14 @@ struct Worker {
   // not move once init_worker() has run.
   WorkerEventStore store;
 };
+
+// A number unique to the calling thread for the whole process. Unlike the OS
+// thread id, a thread started after another exits never gets the old number.
+std::uint64_t this_thread_serial() {
+  static std::atomic<std::uint64_t> last{0};
+  thread_local std::uint64_t const serial = last.fetch_add(1) + 1;
+  return serial;
+}
 
 // The plane_particles of the event just processed (empty if no track was
 // marked), from the tracks a recording plane marked. `primary_sources` holds
@@ -408,6 +420,14 @@ class Geant4Sim {
     }
 
     auto& worker = workers_.local();
+    if (worker.owner != this_thread_serial()) {
+      // A slot left by a thread that has exited: its kernel and any init
+      // error belong to that thread, and this one has no Geant4 worker state
+      // yet. The old kernel stays leaked, like every kernel.
+      worker.owner = this_thread_serial();
+      worker.kernel = nullptr;
+      worker.init_error = nullptr;
+    }
     if (worker.init_error) {
       std::rethrow_exception(worker.init_error);
     }

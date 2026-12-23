@@ -112,6 +112,11 @@ own TLS, which conda-forge builds global-dynamic — a feedstock-level
 observation). Wall time weakly positive within noise. Plugin loading
 verified to still work (glibc's surplus static TLS accommodates it).
 
+The measurement above predates the worker event store. The plugin's hit and
+particle buffers are now members of a per-worker object that the sensitive
+detectors hold a pointer to, so a hit no longer goes through the plugin's
+TLS at all. The option has not been re-measured since.
+
 Validated environment: linux-64, conda-forge toolchain
 (sysroot_linux-64 2.17), running under the glibc 2.42 dynamic loader
 (NixOS host; pixi maps `/lib64/ld-linux-x86-64.so.2` to it inside the

@@ -571,8 +571,9 @@ inline ScoringPlaneMap place_scoring_planes(
 /// track's own.
 class ScoringPlaneSD : public G4VSensitiveDetector {
  public:
-  ScoringPlaneSD(G4String const& name, ScoringPlaneInfo plane)
-      : G4VSensitiveDetector(name), plane_{plane} {}
+  ScoringPlaneSD(G4String const& name, WorkerEventStore& store,
+                 ScoringPlaneInfo plane)
+      : G4VSensitiveDetector(name), store_{&store}, plane_{plane} {}
 
   G4bool ProcessHits(G4Step* step, G4TouchableHistory*) override {
     auto const* pre = step->GetPreStepPoint();
@@ -603,7 +604,7 @@ class ScoringPlaneSD : public G4VSensitiveDetector {
     // such as CrossingSD runs after that and sees the end of the step.)
     SHiP::view::set_path_length(
         hit, SHiP::aegir::clhep::length(track->GetTrackLength()));
-    tl_hits.push_back(hit);
+    store_->hits.push_back(hit);
     // Forward along global z, the beam direction: backsplash entering from
     // downstream is recorded as a hit but not replayed. The replay starts
     // from where the track entered the plane.
@@ -615,19 +616,21 @@ class ScoringPlaneSD : public G4VSensitiveDetector {
       SHiP::view::set_energy(at_plane,
                              SHiP::aegir::clhep::energy(pre->GetTotalEnergy()));
       at_plane.time = hit.time;
-      tl_recorded_tracks.push_back(
+      store_->recorded_tracks.push_back(
           {.track_id = track->GetTrackID(), .particle = std::move(at_plane)});
     }
     return true;
   }
 
  private:
+  WorkerEventStore* store_;  // this worker's; outlives the detector
   ScoringPlaneInfo plane_;
 };
 
 /// The parallel world holding the scoring planes. Registered with the
 /// detector construction when planes are configured; Geant4 calls Construct()
-/// once on the geometry thread and ConstructSD() on every thread that tracks.
+/// once on the geometry thread; aegir calls construct_sd() on every thread
+/// that tracks.
 /// The run also needs G4ParallelWorldPhysics(kScoringWorldName) in its physics
 /// list, so that particles are transported through this world.
 class ScoringParallelWorld : public G4VUserParallelWorld {
@@ -650,10 +653,14 @@ class ScoringParallelWorld : public G4VUserParallelWorld {
     planes_ = place_scoring_planes(mass_world, scoring_world, configs_);
   }
 
-  void ConstructSD() override {
+  // Build this worker's sensitive detectors, which record into `store`.
+  // Called by ConfigurableDetectorConstruction::construct_worker on every
+  // thread that tracks. Geant4's own hook, ConstructSD(), has no way to hand
+  // the detectors their store, so it is left as the base class's no-op.
+  void construct_sd(WorkerEventStore& store) {
     for (auto const& [lv, info] : planes_) {
-      auto* sd =
-          new ScoringPlaneSD(std::format("ScoringPlaneSD_{}", info.id), info);
+      auto* sd = new ScoringPlaneSD(std::format("ScoringPlaneSD_{}", info.id),
+                                    store, info);
       G4SDManager::GetSDMpointer()->AddNewDetector(sd);
       lv->SetSensitiveDetector(sd);
     }

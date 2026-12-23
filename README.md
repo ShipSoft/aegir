@@ -34,7 +34,7 @@ Phlex-based simulation framework for the SHiP experiment.
 | `geometry_gdml_provider` | Resource | GDML file loader |
 | `geometry_geomodel_provider` | Resource | GeoModel .db via SHiPGeometryService (optional) |
 | `field_null_provider` | Resource | No magnetic field |
-| `field_map_provider` | Resource | Field maps in the SHiP field-map format, from a placement manifest or a list of magnets. `outside_map` sets the field outside a map: `clamp` (default, the edge value) or `zero` |
+| `field_map_provider` | Resource | Field maps in the SHiP field-map format, from a placement manifest or a list of magnets. `outside_map` sets the field outside a map: `zero` (default, as in the reconstruction) or `clamp` (the edge value) |
 | `geant4_module` | Transform | Geant4 simulation (direct worker, configurable concurrency) |
 | `sim_output_module` | Observer | RNTuple parallel writer + validation histograms |
 

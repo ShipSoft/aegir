@@ -10,8 +10,8 @@
 # scoring plane. Catches a field-service update that breaks map loading or
 # evaluation, which the no-field tests would not notice. Then a map that ends
 # at z = 0, between the gun and the planes: with outside_map 'clamp' its edge
-# field bends the muon on, along the same circle, and the job warns; with
-# 'zero' the muon goes straight once it leaves the map.
+# field bends the muon on, along the same circle, and the job warns; by
+# default ('zero') the muon goes straight once it leaves the map.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
 set -euo pipefail
 
@@ -113,7 +113,7 @@ python3 "$workdir/check_deflection.py" "$workdir/manifest/gun_st_field_smoke.roo
 # the scoring planes downstream of it are outside.
 generate_constant_fieldmap "$workdir/half_05T_y.root" half_05T_y \
   0 0.5 0 -5000 5000 -5000 5000 -20000 0
-run_half() { # $1 = outside_map, $2 = run directory
+run_half() { # $1 = outside_map, empty for the default; $2 = run directory
   mkdir "$workdir/$2"
   (cd "$workdir/$2" && phlex -c <(jsonnet -J "$workflows" -e "
     local lib = import 'lib.libsonnet';
@@ -122,7 +122,7 @@ run_half() { # $1 = outside_map, $2 = run directory
         field: lib.field_map([{
           name: 'HalfField', volume_pattern: 'World',
           file: '$workdir/half_05T_y.root', map: 'half_05T_y',
-        }]) { outside_map: '$1' },
+        }]) + (if '$1' == '' then {} else { outside_map: '$1' }),
       },
     }") >"$workdir/$2.log" 2>&1) || {
     cat "$workdir/$2.log"
@@ -137,7 +137,7 @@ grep -qF "$warning" "$workdir/clamp.log" || {
   exit 1
 }
 python3 "$workdir/check_deflection.py" "$workdir/clamp/gun_st_field_smoke.root"
-run_half zero zero
+run_half '' zero
 if grep -qF "$warning" "$workdir/zero.log"; then
   echo "FAIL: the border warning appears with outside_map 'zero'"
   exit 1
@@ -146,4 +146,4 @@ python3 "$workdir/check_deflection.py" "$workdir/zero/gun_st_field_smoke.root" 0
 
 echo "field deflection passed: muon follows the analytic circle in 0.5 T, with the
 map given as a magnet list and through a placement manifest; outside a map it
-keeps the edge field with outside_map 'clamp' and none with 'zero'"
+keeps the edge field with outside_map 'clamp' and none by default"

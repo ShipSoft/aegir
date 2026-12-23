@@ -7,9 +7,9 @@
 // SHiP::FieldMapSource and registers it as the FieldResource. The magnets
 // come either from a placement manifest (`placements`, field_service
 // docs/placements_format.md) or from a jsonnet `magnets` list. `outside_map`
-// sets the field outside a map's grid: `clamp` (default) keeps the value at
-// the nearest grid node, `zero` gives none, as the reconstruction and FairShip
-// do.
+// sets the field outside a map's grid: `zero` (default) gives none, as the
+// reconstruction and FairShip do, and `clamp` keeps the value at the nearest
+// grid node.
 
 #include <spdlog/spdlog.h>
 
@@ -172,7 +172,7 @@ PHLEX_REGISTER_RESOURCES(r, config) {
   // Bare manifest and map names are looked up in $SHIPFIELD_ROOT/share/field/,
   // where the ship-field-maps package installs placements.json and its maps.
   auto const outside =
-      config.get_if_present<std::string>("outside_map").value_or("clamp");
+      config.get_if_present<std::string>("outside_map").value_or("zero");
   if (outside != "clamp" && outside != "zero") {
     throw std::invalid_argument(
         "field_map_provider: outside_map must be 'clamp' or 'zero', not '" +

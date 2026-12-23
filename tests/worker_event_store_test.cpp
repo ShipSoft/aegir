@@ -40,6 +40,7 @@ void add_lineage(WorkerEventStore& store, int id, int parent) {
 
 std::vector<int> written_ids(WorkerEventStore const& store) {
   std::vector<int> ids;
+  ids.reserve(store.particles.size());
   for (auto const& p : store.particles) {
     ids.push_back(p.track_id);
   }
@@ -52,8 +53,9 @@ void test_find_track(Checker& check) {
   add_lineage(store, 2, 1);
   add_particle(store, 3, 2);
 
-  check(store.find_track(1) == &store.particles[0], "a written track is found");
-  check(store.find_track(2) == &store.lineage[0],
+  check(store.find_track(1) == store.particles.data(),
+        "a written track is found");
+  check(store.find_track(2) == store.lineage.data(),
         "a track kept as lineage is found");
   check(store.find_track(3) == &store.particles[1],
         "tracks are found by id, not by position");

@@ -111,7 +111,7 @@ struct IdDepthFinding {
   /// For `shared_across`: the detector, and the volumes after `volume` whose
   /// ids collide with another's, by name. Empty otherwise.
   std::int32_t detector_id = 0;
-  std::vector<G4LogicalVolume const*> others = {};
+  std::vector<G4LogicalVolume const*> others;
 };
 
 namespace detail {

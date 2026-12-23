@@ -166,6 +166,7 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
       if (!f.id) {
         throw std::logic_error("check_id_depths: shared finding without an id");
       }
+      auto const id = *f.id;
       std::string message;
       std::string hint;
       if (f.kind == IdDepthFinding::Kind::shared_across) {
@@ -185,14 +186,14 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
             "placements: {} {} collide, e.g. {} placements get "
             "geometry_node_id {}",
             volumes, f.detector_id, f.sharing, f.sharing == 1 ? "id" : "ids",
-            f.id_placements, *f.id);
+            f.id_placements, id);
         hint = "number the placements across the detector's volumes";
       } else {
         message = std::format(
             "sensitive volume '{}' (pattern '{}'): {} of its {} placements "
             "share an id at id_depth {}, e.g. {} get geometry_node_id {}",
             name, pattern, f.sharing, f.placements, f.id_depth, f.id_placements,
-            *f.id);
+            id);
         hint = "set id_depth to the level whose copy number identifies them";
       }
       if (strict_node_ids_) {

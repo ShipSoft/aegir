@@ -28,7 +28,10 @@ jobs:
           - { name: ship-random, packages: '["ship-random"]' }
           - { name: data-model, packages: '["shipdatamodel"]' }
           - { name: Geometry, packages: '["shipgeometry"]' }
-          - { name: geometry_service, packages: '["geometry-service-*"]' }
+          # The glob only matches manifest entries, so it misses
+          # geometry-service-core, which comes in through geometry-service-g4.
+          # A nightly g4 build needs the core build from the same commit.
+          - { name: geometry_service, packages: '["geometry-service-*", "geometry-service-core"]' }
           - { name: field_service, packages: '["field-service-*"]' }
     uses: ShipSoft/.github/.github/workflows/pixi-main-deps.yml@main
     with:

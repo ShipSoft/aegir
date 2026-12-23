@@ -49,11 +49,8 @@ std::vector<double> open_ratios(Pythia8::Pythia& pythia, int pdg) {
   return ratios;
 }
 
-}  // namespace
-
-int main() {
-  Checker ok;
-
+// dimuon_boost_weights() and extract_particles() on a hand-made record.
+void check_record_weights(Checker& ok) {
   // A record with an eta -> mu- mu+, an omega -> pi+ pi- pi0 whose pi0 decays
   // on to two photons, and a pion from the hadronisation.
   Pythia8::Event event;
@@ -97,14 +94,11 @@ int main() {
   ok(by_pdg[13] == std::vector{w[2]} && by_pdg[22] == std::vector{w[8], w[9]} &&
          by_pdg[211] == std::vector{w[5], w[10]},
      "extract_particles: MCParticle::weight is the entry's weight");
+}
 
-  // The real branching ratios. PYTHIA8DATA is set in the pixi environment.
-  char const* xml =
-      std::getenv("PYTHIA8DATA");  // NOLINT(concurrency-mt-unsafe)
-  if (xml == nullptr) {
-    std::println(stderr, "FAILED: PYTHIA8DATA is not set");
-    return 1;
-  }
+// boost_dimuon_branching_ratios() on the real branching ratios, read from
+// `xml`.
+void check_branching_ratios(Checker& ok, char const* xml) {
   Pythia8::Pythia reference{xml, false};
   Pythia8::Pythia boosted{xml, false};
   auto const applied =
@@ -123,15 +117,31 @@ int main() {
       sum_after += after[i];
       bool const to_mumu =
           entry->channel(static_cast<int>(i)).contains(13, -13);
-      restored =
-          restored && near(after[i] * applied.decay_weight(pdg, to_mumu) + 1.0,
-                           before[i] + 1.0);
+      restored = restored &&
+                 near((after[i] * applied.decay_weight(pdg, to_mumu)) + 1.0,
+                      before[i] + 1.0);
     }
     ok(near(sum_after, sum_before),
        std::format("{}: open branching ratios keep their sum", pdg));
     ok(restored,
        std::format("{}: weight times boosted ratio is the original", pdg));
   }
+}
+
+}  // namespace
+
+int main() {
+  Checker ok;
+  check_record_weights(ok);
+
+  // PYTHIA8DATA is set in the pixi environment.
+  char const* xml =
+      std::getenv("PYTHIA8DATA");  // NOLINT(concurrency-mt-unsafe)
+  if (xml == nullptr) {
+    std::println(stderr, "FAILED: PYTHIA8DATA is not set");
+    return 1;
+  }
+  check_branching_ratios(ok, xml);
 
   if (ok.failures == 0) {
     std::println("dimuon_boost: all checks passed");

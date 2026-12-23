@@ -23,7 +23,7 @@
 local lib = import 'lib.libsonnet';
 function(infile, events=null, skip=0, seed=null, ecut=0.5) lib.with_run_info({
   local input = lib.file_input(infile, 'plane_particles', skip, events),
-  assert infile != 'plane_replay.root' && infile != 'plane_replay_validation.root' : 'infile must not be an output of this workflow, the job would overwrite it',
+  assert lib.distinct_files([infile, 'plane_replay.root', 'plane_replay_validation.root']) : 'infile must not be an output of this workflow, the job would overwrite it',
   stage: lib.stage,
   driver: input.driver,
   resources: {

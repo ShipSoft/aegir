@@ -8,6 +8,7 @@
 local lib = import 'lib.libsonnet';
 function(file='genie_events.rootracker.root', events=null, skip=0) lib.with_run_info({
   local input = lib.genie_input(file, skip, events),
+  assert lib.distinct_files([file, 'genie_reader_st_output.root', 'genie_reader_st_validation.root']) : 'file must not be an output of this workflow, the job would overwrite it',
   stage: lib.stage,
   driver: input.driver,
   resources: {

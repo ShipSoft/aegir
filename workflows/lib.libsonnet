@@ -9,6 +9,21 @@
   // --stage` overrides it.
   stage:: 'simulation',
 
+  // A file path with empty and `.` components dropped, so that `./a.root`,
+  // `a.root` and `.//a.root` compare equal. Jsonnet cannot see the filesystem:
+  // `..`, symlinks and an absolute path against a relative one are not
+  // resolved.
+  normal_path(path)::
+    (if std.startsWith(path, '/') then '/' else '')
+    + std.join('/', [c for c in std.split(path, '/') if c != '' && c != '.']),
+
+  // True if no two of `paths` name the same file as far as normal_path can
+  // tell. Workflows assert it on their input and output files, since the
+  // writers recreate their files and would overwrite an input.
+  distinct_files(paths)::
+    local normal = [$.normal_path(p) for p in paths];
+    std.length(std.set(normal)) == std.length(normal),
+
   driver(events):: {
     cpp: 'generate_layers',
     layers: {
@@ -278,7 +293,7 @@
   //
   // Both writers recreate their file, so the two paths must differ.
   mc_only_output(rntuple_file, histo_file, events=null):: {
-    assert rntuple_file != histo_file : 'the RNTuple and histogram files must differ, one would overwrite the other',
+    assert $.distinct_files([rntuple_file, histo_file]) : 'the RNTuple and histogram files must differ, one would overwrite the other',
     cpp: 'sim_output_module',
     mode: 'mc_only',
     rntuple_file: rntuple_file,
@@ -287,7 +302,7 @@
   },
 
   full_output(rntuple_file, histo_file, events=null):: {
-    assert rntuple_file != histo_file : 'the RNTuple and histogram files must differ, one would overwrite the other',
+    assert $.distinct_files([rntuple_file, histo_file]) : 'the RNTuple and histogram files must differ, one would overwrite the other',
     cpp: 'sim_output_module',
     mode: 'full',
     rntuple_file: rntuple_file,

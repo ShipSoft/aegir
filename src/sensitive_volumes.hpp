@@ -30,13 +30,25 @@
 namespace SHiP::aegir {
 
 /// One `sensitive_volumes` entry: the logical volumes whose names contain
-/// `pattern` get a sensitive detector, and their hits carry `detector_id` and,
-/// as geometry_node_id, the copy number `id_depth` levels above the hit's
-/// volume (0: the volume itself; see geometry_node_id.hpp).
+/// `pattern`, or with `exact` are `pattern`, get a sensitive detector, and
+/// their hits carry `detector_id` and, as geometry_node_id, the copy number
+/// `id_depth` levels above the hit's volume (0: the volume itself; see
+/// geometry_node_id.hpp).
 struct SensitiveVolume {
   std::string pattern;
   std::int32_t detector_id;
   int id_depth = 0;
+  bool exact = false;
+
+  /// Whether a logical volume called `volume_name` belongs to this entry.
+  [[nodiscard]] bool matches(std::string_view volume_name) const {
+    return exact ? volume_name == pattern : volume_name.contains(pattern);
+  }
+
+  /// The entry as it reads in the configuration, for messages.
+  [[nodiscard]] std::string describe() const {
+    return std::format("{} '{}'", exact ? "name" : "pattern", pattern);
+  }
 };
 
 /// SimHit::detector_id of hits in the toy geometries' "Scoring" planes (the
@@ -112,7 +124,9 @@ detector_id_from_name(std::string_view name) {
 /// Each entry is either a volume-name pattern, whose detector id comes from
 /// detector_id_for_pattern() and whose id_depth is 0, or
 /// `{pattern: ..., detector: ...}`, which names the detector itself and may
-/// add `id_depth` (default 0). The two forms can be mixed. A bare pattern
+/// add `id_depth` (default 0). In that form, `name` instead of `pattern`
+/// matches only the logical volume of exactly that name. The two forms can be
+/// mixed. A bare pattern
 /// gets no other depth because it matches by substring, so it can catch
 /// volumes at several levels (`trackers` matches the stations, frames and
 /// straw walls as well as the gas), for which no one depth is right.
@@ -146,17 +160,28 @@ detector_id_from_name(std::string_view name) {
     }
     auto const object = boost::json::value_to<phlex::configuration>(entry);
     for (auto const& key : object.keys()) {
-      if (key != "pattern" && key != "detector" && key != "id_depth") {
+      if (key != "pattern" && key != "name" && key != "detector" &&
+          key != "id_depth") {
         sensitive_volume_error(i, "unknown key '" + key + "'");
       }
     }
     auto pattern = object.get_if_present<std::string>("pattern");
+    auto name = object.get_if_present<std::string>("name");
     auto const detector = object.get_if_present<std::string>("detector");
+    if (pattern && name) {
+      sensitive_volume_error(i, "give either 'pattern' or 'name', not both");
+    }
+    bool const exact = name.has_value();
+    if (exact) {
+      pattern = std::move(name);
+    }
     if (!pattern || pattern->empty()) {
-      sensitive_volume_error(i, "no 'pattern'");
+      sensitive_volume_error(i, "no 'pattern' or 'name'");
     }
     if (!detector) {
-      sensitive_volume_error(i, "no 'detector' for pattern '" + *pattern + "'");
+      sensitive_volume_error(i,
+                             std::format("no 'detector' for {} '{}'",
+                                         exact ? "name" : "pattern", *pattern));
     }
     auto const detector_id = detector_id_from_name(*detector);
     if (!detector_id) {
@@ -174,7 +199,8 @@ detector_id_from_name(std::string_view name) {
     }
     volumes.push_back({.pattern = std::move(*pattern),
                        .detector_id = *detector_id,
-                       .id_depth = id_depth});
+                       .id_depth = id_depth,
+                       .exact = exact});
   }
   return volumes;
 }

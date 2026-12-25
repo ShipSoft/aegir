@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -301,9 +302,13 @@ class IdDepthWalk {
   }
 
   // Ids across the volumes of each detector, ordered so the report is stable:
-  // per detector and id, the placements of each volume that get it.
+  // per detector and id, the placements of each volume that get it. Volumes
+  // of the same name are still different volumes, so the address breaks ties.
   auto const by_name = [](G4LogicalVolume const* a, G4LogicalVolume const* b) {
-    return a->GetName() < b->GetName();
+    if (a->GetName() != b->GetName()) {
+      return a->GetName() < b->GetName();
+    }
+    return std::less<G4LogicalVolume const*>{}(a, b);
   };
   using Owners = std::map<G4LogicalVolume*, std::size_t, decltype(by_name)>;
   std::map<std::int32_t, std::map<std::int32_t, Owners>> per_detector;

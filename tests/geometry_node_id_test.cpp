@@ -53,6 +53,9 @@ struct World {
   G4LogicalVolume* pad_gas;
   G4LogicalVolume* mix_gas;
   G4LogicalVolume* tile_gas;
+  // Two different volumes that are both called "Twin".
+  G4LogicalVolume* twin_a;
+  G4LogicalVolume* twin_b;
 };
 
 // A vacuum box `name` of half-widths `hx`, `hy`, `hz` (mm).
@@ -146,13 +149,23 @@ World build() {
   new G4PVPlacement(nullptr, G4ThreeVector(), tile_gas, "TileGas", tile, false,
                     0);
 
+  // Two different volumes of the same name, each placed once with copy 7.
+  auto* twin_a = box("Twin", 50, 50, 50);
+  auto* twin_b = box("Twin", 50, 50, 50);
+  new G4PVPlacement(nullptr, G4ThreeVector(-500, 0, 850), twin_a, "Twin",
+                    world_lv, false, 7);
+  new G4PVPlacement(nullptr, G4ThreeVector(500, 0, 850), twin_b, "Twin",
+                    world_lv, false, 7);
+
   return {.world = world,
           .gas = gas,
           .cell_gas = cell_gas,
           .slot_gas = slot_gas,
           .pad_gas = pad_gas,
           .mix_gas = mix_gas,
-          .tile_gas = tile_gas};
+          .tile_gas = tile_gas,
+          .twin_a = twin_a,
+          .twin_b = twin_b};
 }
 
 // check_id_depths() with only `lv` sensitive, at `id_depth`, in a geometry
@@ -180,6 +193,19 @@ bool shared(std::vector<g4::IdDepthFinding> const& f, Shared const& want) {
   return f.size() == 1 && f[0].kind == Kind::shared &&
          f[0].placements == want.placements && f[0].sharing == want.sharing &&
          f[0].id == want.id && f[0].id_placements == want.id_placements;
+}
+
+// Two different volumes of one detector that share a name still collide.
+void check_same_name(Checker& ok, World const& w) {
+  g4::SensitiveVolumeIds const twins{
+      .volumes = {{w.twin_a, {.detector_id = 0, .id_depth = 0}},
+                  {w.twin_b, {.detector_id = 0, .id_depth = 0}}},
+      .untagged_copy_number = std::nullopt};
+  auto const f = g4::check_id_depths(w.world, twins);
+  ok(f.size() == 1 && f[0].kind == Kind::shared_across && f[0].sharing == 1 &&
+         f[0].id == 7 && f[0].id_placements == 2 && f[0].placements == 2 &&
+         f[0].others.size() == 1 && f[0].others[0] != f[0].volume,
+     "two volumes called Twin, each with copy 7, collide");
 }
 
 }  // namespace
@@ -269,6 +295,8 @@ int main() {
          three[0].others ==
              std::vector<G4LogicalVolume const*>{w.gas, w.tile_gas},
      "cell gas at id_depth 0 gives id 0 too, so all three volumes are named");
+
+  check_same_name(ok, w);
 
   if (ok.failures == 0) {
     std::println("geometry_node_id: all checks passed");

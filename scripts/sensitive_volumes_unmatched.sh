@@ -9,7 +9,8 @@
 # to an earlier entry. A list where every entry labels a volume must still
 # run, so that the check is known not to reject good configurations, and log
 # which volumes each entry labels. An entry with `name` matches only the volume
-# of exactly that name.
+# of exactly that name. Field regions are logged likewise; a region whose
+# volume a later region's field replaces gets a warning.
 #
 # The geometry is a small GDML file written here: an air world holding one
 # silicon plane, logical volume "Plane".
@@ -48,8 +49,10 @@ cat >"$workdir/plane.gdml" <<'EOF'
 EOF
 
 # Writes a workflow whose GDML geometry has the given sensitive_volumes list
-# (a Jsonnet array) to $workdir/$1.jsonnet.
+# (a Jsonnet array) and, optionally, field resource $3 (no field by default)
+# to $workdir/$1.jsonnet.
 write_workflow() {
+  local field=${3:-"{ cpp: 'field_null_provider' }"}
   cat >"$workdir/$1.jsonnet" <<EOF
 {
   stage: 'simulation',
@@ -63,7 +66,7 @@ write_workflow() {
       gdml_file: '$workdir/plane.gdml',
       sensitive_volumes: $2,
     },
-    field: { cpp: 'field_null_provider' },
+    field: $field,
   },
   sources: {
     gun: {
@@ -122,6 +125,25 @@ write_workflow named \
 write_workflow misnamed \
   "[{ name: 'Plan', detector: 'StrawTubes' }]"
 
+# Two field regions, on the world and on the plane inside it, listed in
+# either order. Each is attached to its volume and, forced, to all the
+# daughters, so the world's field replaces the plane's when it comes later.
+# Both use one constant 0.5 T map covering the world.
+generate_constant_fieldmap "$workdir/field.root" field \
+  0 0.5 0 -2000 2000 -2000 2000 -2000 2000 >/dev/null
+field_magnets() {
+  echo "{ cpp: 'field_map_provider', magnets: ["
+  for region in "$@"; do
+    echo "{ name: '${region}Field', volume_pattern: '$region',"
+    echo "  file: '$workdir/field.root', map: 'field' },"
+  done
+  echo "] }"
+}
+write_workflow plane_last \
+  "[{ pattern: 'Plane', detector: 'StrawTubes' }]" "$(field_magnets World Plane)"
+write_workflow world_last \
+  "[{ pattern: 'Plane', detector: 'StrawTubes' }]" "$(field_magnets Plane World)"
+
 # Runs workflow $1, which must succeed and log $2.
 expect_success() {
   local out
@@ -140,6 +162,15 @@ expect_success matched \
   "sensitive_volumes pattern 'Plane' (detector 2, id_depth 0) labels 1 logical volume(s): Plane"
 expect_success named \
   "sensitive_volumes name 'Plane' (detector 2, id_depth 0) labels 1 logical volume(s): Plane"
+expect_success plane_last \
+  "field region 'PlaneField' (volume_pattern 'Plane') is attached to 1 logical volume(s) and their daughters: Plane"
+expect_success world_last \
+  "field region 'PlaneField' (volume_pattern 'Plane') matches 1 logical volume(s) whose field a later region replaces, on the volume itself or on a mother volume: Plane (by 'WorldField')"
+if grep -qF "whose field a later region replaces" \
+  <(phlex -c <(jsonnet "$workdir/plane_last.jsonnet") 2>&1); then
+  echo "FAIL (plane_last): warned about a replaced field, but nothing replaces it"
+  failed=1
+fi
 expect_failure misnamed \
   "sensitive_volumes entry #0 (counting from 0): name 'Plan' matches no logical volumes"
 expect_failure unmatched \

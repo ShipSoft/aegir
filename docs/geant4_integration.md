@@ -310,6 +310,16 @@ geant4: field region '<name>' (volume_pattern '<pattern>') is attached to <n> lo
 A pattern that matches the wrong volumes then shows in the log rather than
 only as missing hits.
 
+Field regions are attached in the order they are listed, each to its volumes
+and all their daughters, so where two regions match the same volume, or one
+matches a daughter of the other's volume, the later one's field wins there.
+The log lists only the volumes a region's field stays on, and warns about
+the volumes it matches but loses to a later region:
+
+```text
+geant4: field region '<name>' (volume_pattern '<pattern>') matches <n> logical volume(s) whose field a later region replaces, on the volume itself or on a mother volume: <volume> (by '<later region>'), ...
+```
+
 A pattern aegir doesn't know, an unknown detector name, an unknown key, an
 entry with both `pattern` and `name`, or an `id_depth` that is not a whole
 number of 0 or more stops the job while

@@ -29,6 +29,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -128,21 +129,24 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
     return nullptr;
   }
 
+  // Up to five of `names`, then how many more there are.
+  [[nodiscard]] static std::string listed(
+      std::vector<std::string> const& names) {
+    constexpr std::size_t kShown = 5;
+    std::string list;
+    for (std::size_t i = 0; i < names.size() && i < kShown; ++i) {
+      list += (i == 0 ? "" : ", ") + names[i];
+    }
+    if (names.size() > kShown) {
+      list += std::format(" and {} more", names.size() - kShown);
+    }
+    return list;
+  }
+
   // Logs, once per job, which logical volumes each sensitive_volumes entry
   // and each field region was attached to, so that a pattern matching the
   // wrong volumes shows in the log rather than only as missing hits.
   void log_attachments() const {
-    auto const listed = [](std::vector<std::string> const& names) {
-      constexpr std::size_t kShown = 5;
-      std::string list;
-      for (std::size_t i = 0; i < names.size() && i < kShown; ++i) {
-        list += (i == 0 ? "" : ", ") + names[i];
-      }
-      if (names.size() > kShown) {
-        list += std::format(" and {} more", names.size() - kShown);
-      }
-      return list;
-    };
     auto const& entries = source_->sensitiveVolumes();
     std::vector<std::vector<std::string>> labelled(entries.size());
     for (auto const& [lv, _] : sensitive_.volumes) {
@@ -158,20 +162,75 @@ class ConfigurableDetectorConstruction : public G4VUserDetectorConstruction {
           entries[i].describe(), entries[i].detector_id, entries[i].id_depth,
           labelled[i].size(), listed(labelled[i]));
     }
-    auto const volumes = detector_volumes();
-    for (auto const& fr : field_source_->regions()) {
-      std::vector<std::string> names;
+    log_field_attachments();
+  }
+
+  // Which field region's manager each logical volume ends up with, by index
+  // into regions(). ConstructSDandField sets them region by region, on every
+  // volume whose name contains the pattern and, forced, on all its
+  // daughters, so a later region replaces an earlier one on the volumes they
+  // share. This follows the same order.
+  [[nodiscard]] std::unordered_map<G4LogicalVolume const*, std::size_t>
+  field_owners(std::vector<G4LogicalVolume*> const& volumes) const {
+    std::unordered_map<G4LogicalVolume const*, std::size_t> owner;
+    auto const& regions = field_source_->regions();
+    for (std::size_t r = 0; r < regions.size(); ++r) {
+      std::vector<G4LogicalVolume const*> pending;
       for (auto const* lv : volumes) {
         if (G4StrUtil::contains(lv->GetName(),
-                                std::string_view{fr.volume_pattern})) {
-          names.emplace_back(lv->GetName());
+                                std::string_view{regions[r].volume_pattern})) {
+          pending.push_back(lv);
         }
       }
-      std::ranges::sort(names);
+      while (!pending.empty()) {
+        auto const* lv = pending.back();
+        pending.pop_back();
+        owner[lv] = r;
+        for (std::size_t d = 0; d < lv->GetNoDaughters(); ++d) {
+          pending.push_back(lv->GetDaughter(d)->GetLogicalVolume());
+        }
+      }
+    }
+    return owner;
+  }
+
+  // Logs the volumes each field region's manager stays on, and warns about
+  // volumes a region matches whose field a later region replaces.
+  void log_field_attachments() const {
+    auto const volumes = detector_volumes();
+    auto const owner = field_owners(volumes);
+    auto const& regions = field_source_->regions();
+    for (std::size_t r = 0; r < regions.size(); ++r) {
+      auto const& fr = regions[r];
+      std::vector<std::string> attached;
+      std::vector<std::string> replaced;
+      for (auto const* lv : volumes) {
+        if (!G4StrUtil::contains(lv->GetName(),
+                                 std::string_view{fr.volume_pattern})) {
+          continue;
+        }
+        auto const by = owner.at(lv);
+        if (by == r) {
+          attached.emplace_back(lv->GetName());
+        } else {
+          replaced.push_back(std::format("{} (by '{}')",
+                                         std::string_view{lv->GetName()},
+                                         regions[by].name));
+        }
+      }
+      std::ranges::sort(attached);
+      std::ranges::sort(replaced);
       spdlog::info(
           "geant4: field region '{}' (volume_pattern '{}') is attached to {} "
           "logical volume(s) and their daughters: {}",
-          fr.name, fr.volume_pattern, names.size(), listed(names));
+          fr.name, fr.volume_pattern, attached.size(), listed(attached));
+      if (!replaced.empty()) {
+        spdlog::warn(
+            "geant4: field region '{}' (volume_pattern '{}') matches {} "
+            "logical volume(s) whose field a later region replaces, on the "
+            "volume itself or on a mother volume: {}",
+            fr.name, fr.volume_pattern, replaced.size(), listed(replaced));
+      }
     }
   }
 

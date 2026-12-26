@@ -1099,13 +1099,19 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
         "double-count the event");
   }
 
+  // The creator of the particles to track: the generator's mc_particles, or
+  // a transform of them such as beam_spot_module.
+  auto const particles_from =
+      config.get<std::string>("particles_from", std::string{"mc_particles"});
+
   auto const num_threads = cfg.concurrency;
   auto const g4 = m.make<Geant4Sim>(std::move(cfg));
 
   g4.transform("simulate", &Geant4Sim::simulate,
                concurrency{static_cast<std::size_t>(num_threads)})
       .input_family(
-          product_selector{.creator = "mc_particles"_id, .layer = "event"_id},
+          product_selector{.creator = experimental::identifier{particles_from},
+                           .layer = "event"_id},
           resource<SHiP::aegir::GeometryResource>{},
           resource<SHiP::aegir::FieldResource>{})
       .output_product_suffixes("sim_result", "plane_particles");

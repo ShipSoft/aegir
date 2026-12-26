@@ -6,15 +6,17 @@
 # EventCalc source check: the unit test covers the .dat parser only — it links
 # no Phlex, ROOT or Geant4 — so nothing exercises EventCalcSource itself. This
 # drives the plugin through Phlex on the test fixture and asserts the
-# behaviours that live in the source rather than in the reader: the whole file
-# can be read, running past the end throws the exhaustion error instead of
+# behaviours that live in the source rather than in the reader: the
+# eventcalc_entries driver counts the decays as the reader does and honours
+# skip and events, the whole file can be read, running past the end throws
+# the exhaustion error instead of
 # emitting empty events, first_entry offsets into the file, the products
 # carry the job's stage, `phlex --stage` included, and the record holds the
 # LLP, untracked, ahead of its daughters.
 #
 # The config is written here rather than reusing workflows/eventcalc_only.jsonnet
-# because first_entry is not an ext-str of that workflow, and because a noop
-# output keeps the run to seconds with no Geant4, geometry or field in play.
+# so that the driver can be swapped and the output can be a noop, which keeps
+# the run to seconds with no Geant4, geometry or field in play.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under
 # `pixi run`), like the other source checks.
 set -euo pipefail
@@ -26,7 +28,9 @@ workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 
 # Run the plugin over `events` rows starting at `first_entry`; further
-# arguments go to phlex. With `probe` set, the stage_probe plugin
+# arguments go to phlex. `events` may be `all`, which lets the
+# eventcalc_entries driver count the rest of `input` (default the fixture).
+# With `probe` set, the stage_probe plugin
 # (tests/stage_probe.cpp) requires the products from that stage. With
 # `simout` set, mc_particles and event_header are written there instead of
 # being dropped. Echoes phlex's combined output and returns its exit status.
@@ -42,17 +46,19 @@ run_eventcalc() {
     output="output: { cpp: 'sim_output_module', mode: 'mc_only',
       rntuple_file: '${simout}', histo_file: '${simout}.histo.root' },"
   fi
+  local input=${input:-$fixture}
+  local driver="cpp: 'generate_layers', layers: { event: { total: ${events} } },"
+  if [[ "$events" == all ]]; then
+    driver="cpp: 'eventcalc_entries', file: '${input}', skip: ${first_entry},"
+  fi
   cat >"$workdir/config.jsonnet" <<EOF
 {
   stage: 'simulation',
-  driver: {
-    cpp: 'generate_layers',
-    layers: { event: { total: ${events} } },
-  },
+  driver: { ${driver} },
   sources: {
     eventcalc: {
       cpp: 'eventcalc_source',
-      file: '${fixture}',
+      file: '${input}',
       first_entry: ${first_entry},
       offset_z: -55000.0,
     },
@@ -67,19 +73,25 @@ EOF
 }
 
 # ---------------------------------------------------------------------------
-# 1. The count helper must agree with the parser: the fixture holds 6 decays.
-#    If they disagree about what counts as a decay, every real job is
-#    mis-sized. A byte-order mark hides the summary line's "Sampled" from
-#    both; it must still not count as a decay.
+# 1. The eventcalc_entries driver runs every decay: the fixture holds 6. A
+#    byte-order mark hides the summary line's "Sampled", which must still not
+#    count as a decay. From first_entry 5 only one decay is left.
 # ---------------------------------------------------------------------------
 printf '\xef\xbb\xbf' | cat - "$fixture" >"$workdir/bom.dat"
-for input in "$fixture" "$workdir/bom.dat"; do
-  counted=$(python3 "$here/scripts/count_eventcalc_events.py" "$input")
-  if [[ "$counted" != "6" ]]; then
-    echo "FAIL: count_eventcalc_events.py reported $counted for $input, expected 6"
+for file in "$fixture" "$workdir/bom.dat"; do
+  if ! out=$(input="$file" run_eventcalc all 0) ||
+    ! grep -qF "eventcalc_entries: 6 events from '$file'" <<<"$out"; then
+    echo "FAIL: the driver did not run the 6 decays of $file"
+    echo "$out"
     exit 1
   fi
 done
+if ! out=$(run_eventcalc all 5) ||
+  ! grep -qF "eventcalc_entries: 1 events from" <<<"$out"; then
+  echo "FAIL: the driver did not run the 1 decay left from first_entry 5"
+  echo "$out"
+  exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # 2. Reading the whole file must succeed.
@@ -186,4 +198,4 @@ os._exit(1 if failures else 0)
 EOF
 python3 "$workdir/record.py" "$workdir/mc.root"
 
-echo "eventcalc source check passed: full read, exhaustion error, first_entry offset, stage, record"
+echo "eventcalc source check passed: driver count, full read, exhaustion error, first_entry offset, stage, record"

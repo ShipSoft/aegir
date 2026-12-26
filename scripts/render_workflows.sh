@@ -40,5 +40,31 @@ done
   echo "FAIL: no workflows found in $workflows"
   exit 1
 }
-[ "$failed" -eq 0 ] && echo "PASS: $count workflows render"
+# Workflows that read a file refuse an input or output path naming the same
+# file as another, also when spelt differently (./a.root, .//a.root), since
+# the writers would recreate it. Distinct paths still render.
+refuses() {
+  local workflow=$1
+  shift
+  if jsonnet -J "$workflows" "$@" "$workflows/$workflow" >/dev/null 2>&1; then
+    echo "FAIL: $workflow accepts $*"
+    failed=1
+  fi
+}
+refuses file_read.jsonnet --tla-str infile=./file_read_validation.root
+refuses file_read.jsonnet --tla-str infile=in.root --tla-str simout=out.root \
+  --tla-str histo=.//out.root
+refuses file_read.jsonnet --tla-str infile=in.root --tla-str simout=./in.root
+refuses eventcalc_st.jsonnet --tla-str infile=./eventcalc_val.root
+refuses eventcalc_only.jsonnet --tla-str infile=eventcalc_mc.root
+refuses plane_replay.jsonnet --tla-str infile=./plane_replay.root
+refuses genie_reader_st.jsonnet --tla-str file=genie_reader_st_output.root
+refuses genie_reader_st.jsonnet --tla-str file=./genie_reader_st_validation.root
+if ! jsonnet -J "$workflows" --tla-str infile=/data/file_read.root \
+  "$workflows/file_read.jsonnet" >/dev/null; then
+  echo "FAIL: file_read refuses an input in another directory"
+  failed=1
+fi
+
+[ "$failed" -eq 0 ] && echo "PASS: $count workflows render, path guards hold"
 exit "$failed"

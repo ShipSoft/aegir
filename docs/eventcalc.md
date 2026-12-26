@@ -65,23 +65,25 @@ python simulate.py --llp HNL --mixing-pattern "1 0 0" \
 
 ## Running
 
-The driver's event count must match the number of decays in the file, so the
-count is read out first — the same pattern `file_source` uses (see
-[count_entries.py](../scripts/count_entries.py)):
-
 ```bash
-n=$(pixi run count_eventcalc_events HNL_1.000e+00_1.000e-01_data.dat)
-pixi run phlex -c <(jsonnet --ext-str events="$n" \
-    --ext-str infile=HNL_1.000e+00_1.000e-01_data.dat \
-    --ext-str simout=eventcalc_sim.root --ext-str histo=eventcalc_val.root \
+pixi run phlex -c <(jsonnet --tla-str infile=HNL_1.000e+00_1.000e-01_data.dat \
+    --tla-str simout=eventcalc_sim.root --tla-str histo=eventcalc_val.root \
     workflows/eventcalc_st.jsonnet)
 ```
+
+The job runs every decay in the file. Its driver, `eventcalc_entries`, parses
+the file with the same reader as `eventcalc_source` and runs one event per
+decay, so the two always agree on what is a decay. To split a file across
+batch jobs, pass `skip` (the first decay) and `events` (at most this many) as
+top-level arguments; the last job gets whatever is left.
+`lib.eventcalc_input(file, skip, events)` builds the driver and the source
+block together.
 
 The source block accepts:
 
 | key | default | meaning |
 |:---|:---|:---|
-| `file` | `eventcalc_events.dat` | EventCalc `*_data.dat` record. The default comes from `lib.eventcalc`; every shipped workflow overrides it with `--ext-str infile=...` |
+| `file` | `eventcalc_events.dat` | EventCalc `*_data.dat` record. The default comes from `lib.eventcalc`; every shipped workflow overrides it with `--tla-str infile=...` |
 | `first_entry` | `0` | skip this many decays (e.g. to split a file across jobs) |
 | `skip_neutrinos` | `true` | drop neutrino daughters instead of tracking them |
 | `offset_x`, `offset_y`, `offset_z` | `0.0` | shift applied to the decay vertex [mm] |
@@ -89,8 +91,11 @@ The source block accepts:
 Events are read in order: workflow event *N* is decay `first_entry + N` of
 the file, counting decays from 0. The summary line, the block headers and
 blank lines are not decays, so this is not a line number.
-Requesting more events than the file holds is an error, not silently-empty
-events — reduce the driver's event count or supply a larger file.
+With a fixed event count from another driver, requesting more events than the
+file holds is an error, not silently empty events. A file with no decay rows
+is an error too, since it is most likely not an EventCalc record. The
+`eventcalc_entries` driver stops the job on one, where an empty RNTuple or
+TTree runs no events.
 
 Unlike `genie_reader_source`, the reader is immutable once constructed, so
 events are served with unlimited concurrency and the multi-threaded workflows

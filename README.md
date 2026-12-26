@@ -79,8 +79,6 @@ separately. Available tasks (see [`pixi.toml`](pixi.toml)):
   tests registered in [`CMakeLists.txt`](CMakeLists.txt), each a script in
   [`scripts/`](scripts/). CI runs this task.
 - `smoke` — quick end-to-end check used by CI ([`scripts/smoke.sh`](scripts/smoke.sh)).
-- `count_eventcalc_events` — decay count of an EventCalc `.dat` record, for the
-  driver's event total (see [`docs/eventcalc.md`](docs/eventcalc.md)).
 - `clean` — `rm -rf build`.
 
 ### `pixi run` vs `pixi shell`
@@ -160,7 +158,6 @@ phlex -c <(jsonnet --tla-code seed=42 workflows/fixed_target_production.jsonnet)
 # Second stage: simulate the particles that reached the plane onwards from
 # where they crossed it, with the absorber plane removed
 phlex -c <(jsonnet --tla-str infile=fixed_target_production.root \
-  --tla-code events="$(python3 scripts/count_entries.py fixed_target_production.root)" \
   workflows/plane_replay.jsonnet)
 ```
 

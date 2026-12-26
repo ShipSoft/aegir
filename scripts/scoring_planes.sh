@@ -414,24 +414,20 @@ rm -f "$workdir"/gun_st_scoring_planes*.root
 # plane, and point back to the event it came from.
 cat >"$workdir/replay.jsonnet" <<EOF
 local lib = import '$here/../workflows/lib.libsonnet';
-local job = lib.events(std.parseInt(std.extVar('events')));
+local input = lib.file_input('$workdir/pions.root', 'plane_particles');
 {
   stage: lib.stage,
-  driver: job.driver,
+  driver: input.driver,
   resources: {
     field: lib.null_field,
     geometry: lib.builtin_geometry,
   },
   sources: {
-    input: {
-      cpp: 'file_source',
-      input_file: '$workdir/pions.root',
-      product: 'plane_particles',
-    },
+    input: input.source,
   },
   modules: {
     geant4: lib.geant4 { seed: 20261019 },
-    output: job.full_output('$workdir/replay.root', '$workdir/replay_validation.root'),
+    output: lib.full_output('$workdir/replay.root', '$workdir/replay_validation.root'),
   },
 }
 EOF
@@ -489,8 +485,7 @@ print(f"{len(stage2)} events, {replayed} replayed tracks, {len(errors)} problem(
 sys.stdout.flush()
 os._exit(0 if replayed > 0 and not errors else 1)
 EOF
-n=$(python3 "$here/count_entries.py" "$workdir/pions.root")
-(cd "$workdir" && phlex -c <(jsonnet --ext-str events="$n" "$workdir/replay.jsonnet"))
+(cd "$workdir" && phlex -c <(jsonnet "$workdir/replay.jsonnet"))
 python3 "$workdir/check_replay.py" "$workdir/pions.root" "$workdir/replay.root"
 
 # Bad configurations: each must stop the job with the given message. The

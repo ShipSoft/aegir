@@ -130,8 +130,8 @@ class Reader {
     values.reserve(64);
 
     // The summary line and the `#<process=...>` block headers are not decay
-    // rows; neither are blank lines. Keep these rules in step with
-    // scripts/count_eventcalc_events.py. A CRLF line ending needs no care:
+    // rows; neither are blank lines. The eventcalc_entries driver counts
+    // decays with this reader too. A CRLF line ending needs no care:
     // strtod skips the '\r' like any other whitespace.
     while (std::getline(in, line)) {
       if (line.starts_with('#') || line.starts_with("Sampled")) {

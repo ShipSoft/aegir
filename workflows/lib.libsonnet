@@ -9,10 +9,48 @@
   // --stage` overrides it.
   stage:: 'simulation',
 
+  // A file path with empty and `.` components dropped, so that `./a.root`,
+  // `a.root` and `.//a.root` compare equal. Jsonnet cannot see the filesystem:
+  // `..`, symlinks and an absolute path against a relative one are not
+  // resolved.
+  normal_path(path)::
+    (if std.startsWith(path, '/') then '/' else '')
+    + std.join('/', [c for c in std.split(path, '/') if c != '' && c != '.']),
+
+  // True if no two of `paths` name the same file as far as normal_path can
+  // tell. Workflows assert it on their input and output files, since the
+  // writers recreate their files and would overwrite an input.
+  distinct_files(paths)::
+    local normal = [$.normal_path(p) for p in paths];
+    std.length(std.set(normal)) == std.length(normal),
+
   driver(events):: {
     cpp: 'generate_layers',
     layers: {
       event: { total: events },
+    },
+  },
+
+  // Reading events from an RNTuple written by an earlier job: the driver and
+  // the source block, both from the same file and skip. The driver counts the
+  // file's entries, so the job runs from entry `skip` to the end of the file,
+  // or `events` events if that is fewer.
+  //   local input = lib.file_input('in.root', 'plane_particles');
+  //   { driver: input.driver, sources: { input: input.source } }
+  file_input(infile, product='mc_particles', skip=0, events=null, ntuple='events'):: {
+    driver:: {
+      cpp: 'rntuple_entries',
+      input_file: infile,
+      ntuple: ntuple,
+      skip: skip,
+      [if events != null then 'events']: events,
+    },
+    source:: {
+      cpp: 'file_source',
+      input_file: infile,
+      ntuple: ntuple,
+      product: product,
+      skip: skip,
     },
   },
 
@@ -172,6 +210,32 @@
     file: 'eventcalc_events.dat',
   },
 
+  // The same pairing as file_input for the other file-reading sources: the
+  // driver counts the file's events, so the job runs from entry `skip` to the
+  // end of the file, or `events` events if that is fewer.
+  //   local input = lib.genie_input('events.rootracker.root');
+  //   { driver: input.driver, sources: { genie_reader: input.source } }
+  genie_input(file, skip=0, events=null, tree='gRooTracker'):: {
+    driver:: {
+      cpp: 'ttree_entries',
+      file: file,
+      tree: tree,
+      skip: skip,
+      [if events != null then 'events']: events,
+    },
+    source:: $.genie_reader { file: file, tree: tree, first_entry: skip },
+  },
+
+  eventcalc_input(file, skip=0, events=null):: {
+    driver:: {
+      cpp: 'eventcalc_entries',
+      file: file,
+      skip: skip,
+      [if events != null then 'events']: events,
+    },
+    source:: $.eventcalc { file: file, first_entry: skip },
+  },
+
   // ── modules ────────────────────────────────────────────────────────────
   // Without a `seed`, each run draws a random one (logged at startup, so a
   // run can be reproduced after the fact). Merge one in for reproducible
@@ -228,7 +292,14 @@
   // Pass `events`, the same total given to lib.driver, so the provenance record
   // records how many events were requested and readers can tell a complete
   // file from one whose job stopped early. Without it the record stores null.
+  // Jobs driven by file_input, genie_input or eventcalc_input leave it null:
+  // their driver decides the total from the input file, and passing their
+  // `events` cap would make a short last chunk look like a job that stopped
+  // early. For them, the input's entry count is the reference.
+  //
+  // Both writers recreate their file, so the two paths must differ.
   mc_only_output(rntuple_file, histo_file, events=null):: {
+    assert $.distinct_files([rntuple_file, histo_file]) : 'the RNTuple and histogram files must differ, one would overwrite the other',
     cpp: 'sim_output_module',
     mode: 'mc_only',
     rntuple_file: rntuple_file,
@@ -237,6 +308,7 @@
   },
 
   full_output(rntuple_file, histo_file, events=null):: {
+    assert $.distinct_files([rntuple_file, histo_file]) : 'the RNTuple and histogram files must differ, one would overwrite the other',
     cpp: 'sim_output_module',
     mode: 'full',
     rntuple_file: rntuple_file,

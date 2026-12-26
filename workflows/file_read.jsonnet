@@ -1,40 +1,33 @@
 // Read MCParticles from a ROOT RNTuple and run them through Geant4.
 // The file must hold a std::vector<SHiP::MCParticle> field "mc_particles" in an
 // RNTuple named "events" (as written by sim_output_module or file_write_mc).
-//   n=$(python3 scripts/count_entries.py input.root)   # read the whole file
-//   jsonnet --ext-str events=$n --ext-str infile=input.root \
-//       --ext-str simout=sim.root --ext-str histo=valid.root file_read.jsonnet
-local n_events = std.parseInt(std.extVar('events'));
+// The job runs one event per entry, from `skip` to the end of the file:
+//   jsonnet --tla-str infile=input.root --tla-str simout=sim.root \
+//       --tla-str histo=valid.root file_read.jsonnet
+// Top-level arguments:
+//   infile  input RNTuple file (--tla-str)
+//   simout  output RNTuple file (--tla-str, default file_read.root)
+//   histo   validation histogram file (--tla-str, default file_read_validation.root)
+//   events  read at most this many events (default: the rest of the file)
+//   skip    first entry to read (default 0)
 local lib = import 'lib.libsonnet';
-{
+function(infile, simout='file_read.root', histo='file_read_validation.root', events=null, skip=0) {
+  local input = lib.file_input(infile, skip=skip, events=events),
+  assert lib.distinct_files([infile, simout, histo]) : 'infile, simout and histo must be different files, the job would overwrite one with another',
   stage: lib.stage,
-  driver: {
-    cpp: 'generate_layers',
-    layers: { event: { total: n_events } },
-  },
+  driver: input.driver,
   resources: {
-    field: { cpp: 'field_null_provider' },
-    geometry: { cpp: 'geometry_builtin_provider' },
+    field: lib.null_field,
+    geometry: lib.builtin_geometry,
   },
   sources: {
-    input: {
-      cpp: 'file_source',
-      input_file: std.extVar('infile'),
-      product: 'mc_particles',
-      skip: 0,  // start reading at this entry
-    },
+    input: input.source,
   },
   modules: {
     geant4: {
       cpp: 'geant4_module',
       verbosity: 0,
     },
-    output: {
-      cpp: 'sim_output_module',
-      mode: 'full',
-      rntuple_file: std.extVar('simout'),
-      n_events_requested: n_events,
-      histo_file: std.extVar('histo'),
-    },
+    output: lib.full_output(simout, histo),
   },
 }

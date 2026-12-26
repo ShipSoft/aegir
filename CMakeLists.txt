@@ -213,6 +213,24 @@ aegir_add_plugin(
     INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
+# Drivers that run one event per entry of an input file, for file_source,
+# genie_reader_source and eventcalc_source; see src/entry_driver.hpp.
+aegir_add_plugin(
+    rntuple_entries
+    LIBS ROOT::ROOTNTuple spdlog::spdlog
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+aegir_add_plugin(
+    ttree_entries
+    LIBS ROOT::RIO ROOT::Tree spdlog::spdlog
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+aegir_add_plugin(
+    eventcalc_entries
+    LIBS SHiP::Units spdlog::spdlog
+    INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
 # Standalone Pythia8 benchmark (no Phlex dependency)
 add_executable(pythia8_benchmark benchmarks/pythia8_benchmark.cpp)
 target_link_libraries(pythia8_benchmark PRIVATE Pythia8::Pythia8 SHiP::Units)
@@ -297,11 +315,19 @@ add_test(
 )
 
 # file_source round-trip: write an RNTuple, read it back through file_source +
-# Geant4, and check the count helper, read-all, the skip offset, the
-# re-simulation, and the errors for a missing or non-MCParticle product.
+# Geant4 driven by rntuple_entries, and check read-all, the skip offset with and
+# without an event count, the re-simulation, and the errors for a skip past the
+# end and a missing or non-MCParticle product.
 add_test(
     NAME file_source_roundtrip
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/file_source_roundtrip.sh
+)
+
+# ttree_entries, the driver for GENIE input: one event per TTree entry, with
+# skip and events, and the errors for a skip past the end and a missing tree.
+add_test(
+    NAME ttree_entries
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/ttree_entries.sh
 )
 
 # Event header round-trip: file_source must publish the header stored in the

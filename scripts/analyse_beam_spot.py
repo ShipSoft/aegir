@@ -404,6 +404,12 @@ def draw(name, outdir, g, spot, summary):
     _ALIVE.extend((c, frame))
 
 
+def _sigma(spot, key, spec):
+    """A fitted sigma for the summary line; n/a when the core fit failed."""
+    value = spot[key]["sigma"]
+    return "n/a" if value is None else format(value, spec)
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -428,8 +434,8 @@ def main():
         s = analyse(f, args.entries, args.outdir, not args.no_plots)
         sp = s["spot"]
         line = (
-            f"{os.path.basename(f)}\n  spot sigma x {sp['x_mm']['sigma']:.2f} mm, y {sp['y_mm']['sigma']:.2f} mm;"
-            f" x' {sp['xp_mrad']['sigma']:.3f} mrad, y' {sp['yp_mrad']['sigma']:.3f} mrad"
+            f"{os.path.basename(f)}\n  spot sigma x {_sigma(sp, 'x_mm', '.2f')} mm, y {_sigma(sp, 'y_mm', '.2f')} mm;"
+            f" x' {_sigma(sp, 'xp_mrad', '.3f')} mrad, y' {_sigma(sp, 'yp_mrad', '.3f')} mrad"
         )
         if s["swept"]:
             sw = s["sweep"]

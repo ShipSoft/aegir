@@ -22,13 +22,16 @@ option(
     ON
 )
 
-# Dependencies
-find_package(SHiPDataModel 0.7...<0.8 REQUIRED)
+# Dependencies. The installed aegirConfig.cmake asks for data-model and phlex
+# too, with the same versions, set once here.
+set(AEGIR_SHIPDATAMODEL_VERSIONS 0.7...<0.8)
+set(AEGIR_PHLEX_VERSION 0.4.1)
+find_package(SHiPDataModel ${AEGIR_SHIPDATAMODEL_VERSIONS} REQUIRED)
 find_package(SHiPFieldService 0.6.1...<0.7 REQUIRED COMPONENTS G4Adapter MapIO)
 
 find_package(spdlog REQUIRED)
 find_package(TBB REQUIRED)
-find_package(phlex 0.4.1 REQUIRED)
+find_package(phlex ${AEGIR_PHLEX_VERSION} REQUIRED)
 find_package(
     ROOT
     6.42
@@ -280,6 +283,15 @@ enable_testing()
 add_test(
     NAME determinism
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/determinism.sh
+)
+
+# Installed config: install aegir into a scratch prefix and build a project
+# against it with find_package(aegir), as aegir-genie does.
+add_test(
+    NAME installed_config
+    COMMAND
+        ${CMAKE_CURRENT_SOURCE_DIR}/scripts/installed_config.sh
+        ${CMAKE_BINARY_DIR} ${CMAKE_CXX_COMPILER} ${CMAKE_GENERATOR}
 )
 
 # Render: every workflow in workflows/ evaluates with jsonnet. Most of them are

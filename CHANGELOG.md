@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.1] - 2026-12-27
+
+### Bug fixes
+
+- *(cmake)* Ask for data-model 0.7 in the installed aegirConfig.cmake
+
+### Testing
+
+- *(cmake)* Give installed_config the build's dependency search settings
 ## [0.7.0] - 2026-12-27
 
 ### Features

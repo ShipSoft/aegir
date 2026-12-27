@@ -117,6 +117,10 @@ class GenieReaderSource {
     // ReadBasket would otherwise silently clamp), and lets generate_header()
     // read only EvtWght/EvtNum without touching the large StdHep arrays.
     tree_->SetBranchStatus("*", false);
+    // TBranch::GetEntry does not set up the TTreeCache that TTree::GetEntry
+    // would, so each basket would be read on its own. Cache exactly the
+    // branches bound below (bind_branch adds them), with no learning phase.
+    tree_->SetCacheSize();
     b_n_particles_ = enable_fixed_branch("StdHepN", &n_particles_, 1);
     b_vtx_ = enable_fixed_branch("EvtVtx", vtx_.data(), 4);
 
@@ -144,6 +148,7 @@ class GenieReaderSource {
     // and are warned about.
     b_weight_ = enable_optional_scalar("EvtWght", &weight_);
     b_evt_num_ = enable_optional_scalar("EvtNum", &evt_num_);
+    tree_->StopCacheLearningPhase();
   }
 
   std::vector<SHiP::MCParticle> generate(phlex::data_cell_index const& id) {
@@ -355,6 +360,7 @@ class GenieReaderSource {
                                std::string{name} + "' in '" + file_name_ +
                                "' does not have the expected rootracker type");
     }
+    tree_->AddBranchToCache(name, true);
   }
 
   void read_branch(TBranch* branch, long long entry) const {

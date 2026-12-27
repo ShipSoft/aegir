@@ -30,9 +30,11 @@ For each event it draws a beam proton:
    x' = x / `source_distance.x`. The sweep comes from its own distance
    (`sweep.source_distance_x`), as the dilution kickers sit elsewhere.
 
-Every vertex of the event moves by the offset, adjusted for the slope over
-its distance from `reference_z` (0, the target front face). Every momentum
-turns to the proton's direction. With `keep_time` the spill time is added to
+Every momentum turns to the proton's direction, and every vertex turns with
+it about the axis point at `reference_z` (0, the target front face), then
+moves by the offset. The move is rigid, so the original axis lands on the
+proton's line, and a displaced decay stays on its parent's line with the same
+flight length. With `keep_time` the spill time is added to
 every particle's time.
 
 The draws come from their own random stream, keyed on the event number. With

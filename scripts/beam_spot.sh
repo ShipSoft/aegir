@@ -12,7 +12,8 @@
 #     angle given by the spill time added to the particle's time;
 #   - the spot has the mean and RMS of a uniform +-a plus a Gaussian sigma;
 #   - with a source distance the momentum turns to the offset over the
-#     distance, and the vertex moves along that direction from reference_z;
+#     distance, and the vertex turns with it about reference_z, keeping its
+#     distance from there;
 #     the sweep's part of the offset can have its own distance;
 #   - the same seed gives the same events, another seed different ones;
 #   - a negative sigma stops the job.
@@ -142,7 +143,14 @@ tx, ty = 30.0 / (100.0 * mm_per_m), -20.0 / (150.0 * mm_per_m)
 for n, x, y, z, px, py, pz, _ in load("angle"):
     check(f"angle: event {n} slope ({px / pz}, {py / pz})", close(px / pz, tx, 1e-9) and close(py / pz, ty, 1e-9))
     check(f"angle: event {n} |p|", close(math.sqrt(px * px + py * py + pz * pz), 10.0))
-    check(f"angle: event {n} vertex ({x}, {y})", close(x, 30.0 + tx * -500.0) and close(y, -20.0 + ty * -500.0))
+    # On the beam line through the offset at reference_z (0), along the slope.
+    check(f"angle: event {n} vertex ({x}, {y}, {z}) on the beam line", close((x - 30.0) / z, tx) and close((y + 20.0) / z, ty))
+    # Turned with the momentum, not sheared: the vertex keeps its distance
+    # from the pivot, so displaced decays stay on their parent's line.
+    check(
+        f"angle: event {n} vertex {math.dist((x, y, z), (30.0, -20.0, 0.0))} mm from the pivot, expected 500",
+        close(math.dist((x, y, z), (30.0, -20.0, 0.0)), 500.0),
+    )
 
 for n, x, y, z, px, py, pz, t in load("sweep_angle"):
     sweep = 50.0 * math.cos(2 * math.pi * 3.0 * (t / ns_per_s))

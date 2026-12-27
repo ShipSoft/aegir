@@ -148,10 +148,18 @@ class BeamSpot {
 
     std::vector<SHiP::MCParticle> out{*particles};
     for (auto& p : out) {
+      // Turn the vertex about the axis point at reference_z by the rotation
+      // that turns the momenta, then move it by the offset. A rigid move:
+      // displaced decays stay on their parent's line and keep their flight
+      // length, and the original axis lands on the beam line.
       auto v = SHiP::view::vertex(p);
-      auto const dz = v[2] - m_.reference_z;
-      v[0] += dx.total() + tx * dz;
-      v[1] += dy.total() + ty * dz;
+      auto const rel = rotate_z_to(
+          {v[0].numerical_value_in(su::mm), v[1].numerical_value_in(su::mm),
+           (v[2] - m_.reference_z).numerical_value_in(su::mm)},
+          direction);
+      v[0] = dx.total() + (rel[0] * su::mm);
+      v[1] = dy.total() + (rel[1] * su::mm);
+      v[2] = m_.reference_z + (rel[2] * su::mm);
       SHiP::view::set_vertex(p, v);
       if (turn) {
         p.momentum = rotate_z_to(p.momentum, direction);

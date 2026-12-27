@@ -40,6 +40,10 @@ namespace SHiP::aegir::g4 {
 // Thread-local storage for current event data (per G4 worker thread)
 inline thread_local std::vector<SimHit> tl_hits;
 inline thread_local std::vector<SimParticle> tl_particles;
+// When the current event starts, in Geant4 units: its primaries' earliest
+// time. Times written may be absolute (beam_spot's keep_time adds the spill
+// time), but cuts on time measure from here.
+inline thread_local double tl_event_start = 0.0;
 inline thread_local std::unordered_map<int, std::size_t> tl_track_map;
 // Tracks a record_particles scoring plane marked for replay, with their state
 // at the crossing, in crossing order.
@@ -336,7 +340,8 @@ class CrossingSD : public G4VSensitiveDetector {
 // energy cut saves its time. Primaries are left to EnergyCutAction, which
 // stops them after their first step, so that every primary is recorded.
 //
-// It also drops the products of radioactive decays later than `latest_decay`.
+// It also drops the products of radioactive decays later than `latest_decay`
+// after the start of the event (tl_event_start).
 // Geant4's own ways to do that change other physics: removing
 // G4RadioactiveDecayPhysics lets atomic de-excitation respect the production
 // cuts again, and with G4HadronicParameters' time threshold, isomers that live
@@ -361,7 +366,7 @@ class SecondaryStackingAction : public G4UserStackingAction {
     if (track->GetKineticEnergy() < ke_threshold_) {
       return fKill;
     }
-    if (track->GetGlobalTime() > latest_decay_) {
+    if (track->GetGlobalTime() - tl_event_start > latest_decay_) {
       auto const* creator = track->GetCreatorProcess();
       if (creator != nullptr &&
           creator->GetProcessSubType() == fRadioactiveDecay) {

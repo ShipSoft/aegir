@@ -144,9 +144,10 @@ write_workflow plane_last \
 write_workflow world_last \
   "[{ pattern: 'Plane', detector: 'StrawTubes' }]" "$(field_magnets Plane World)"
 
-# Runs workflow $1, which must succeed and log $2.
+# Runs workflow $1, which must succeed and log $2. Leaves the job's output in
+# $out, for further checks.
+out=
 expect_success() {
-  local out
   if ! out=$(phlex -c <(jsonnet "$workdir/$1.jsonnet") 2>&1); then
     echo "FAIL ($1): a list whose every entry labels a volume was rejected"
     echo "$out"
@@ -164,13 +165,12 @@ expect_success named \
   "sensitive_volumes name 'Plane' (detector 2, id_depth 0) labels 1 logical volume(s): Plane"
 expect_success plane_last \
   "field region 'PlaneField' (volume_pattern 'Plane') is attached to 1 logical volume(s) and their daughters: Plane"
-expect_success world_last \
-  "field region 'PlaneField' (volume_pattern 'Plane') matches 1 logical volume(s) whose field a later region replaces, on the volume itself or on a mother volume: Plane (by 'WorldField')"
-if grep -qF "whose field a later region replaces" \
-  <(phlex -c <(jsonnet "$workdir/plane_last.jsonnet") 2>&1); then
+if grep -qF "whose field a later region replaces" <<<"$out"; then
   echo "FAIL (plane_last): warned about a replaced field, but nothing replaces it"
   failed=1
 fi
+expect_success world_last \
+  "field region 'PlaneField' (volume_pattern 'Plane') matches 1 logical volume(s) whose field a later region replaces, on the volume itself or on a mother volume: Plane (by 'WorldField')"
 expect_failure misnamed \
   "sensitive_volumes entry #0 (counting from 0): name 'Plan' matches no logical volumes"
 expect_failure unmatched \

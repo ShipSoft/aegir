@@ -101,12 +101,14 @@ namespace {
 using SHiP::aegir::g4::ConfigurableDetectorConstruction;
 using SHiP::aegir::g4::EnergyCutAction;
 using SHiP::aegir::g4::find_track;
+using SHiP::aegir::g4::flush_merged_hits;
 using SHiP::aegir::g4::kMaxPreReserve;
 using SHiP::aegir::g4::kMaxTrackIndexCapacity;
 using SHiP::aegir::g4::kScoringWorldName;
 using SHiP::aegir::g4::persist_ancestry;
 using SHiP::aegir::g4::prune_to_hit_ancestry;
 using SHiP::aegir::g4::release_buffer;
+using SHiP::aegir::g4::reset_merged_hits;
 using SHiP::aegir::g4::ScoringPlaneConfig;
 using SHiP::aegir::g4::ScoringShape;
 using SHiP::aegir::g4::SDMode;
@@ -418,6 +420,7 @@ class Geant4Sim {
     seed_engine(index.hash());
 
     tl_hits.clear();
+    reset_merged_hits();
     tl_particles.clear();
     tl_track_index.clear();
     if (tl_track_index.capacity() > kMaxTrackIndexCapacity) {
@@ -552,6 +555,8 @@ class Geant4Sim {
     SHiP::SimResult result;
     {
       AEGIR_TRACE_EVENT("g4", "flush_hits");
+      // After any scoring-plane hits, which were written while stepping.
+      flush_merged_hits();
       AEGIR_TRACE_COUNTER("g4", "hits", tl_hits.size());
       AEGIR_TRACE_COUNTER("g4", "particles", tl_particles.size());
       tl_hits_hwm =

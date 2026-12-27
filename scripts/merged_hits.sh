@@ -26,6 +26,12 @@
 # merged hits add up to, the track id and PDG code of the one with the
 # largest deposit, and the same hits in the same order at both thread counts.
 #
+# A third geometry, two_detectors, alternates planes of two detectors along
+# the beam (A, B, A, B), so a track's first steps interleave the two. Merged
+# hits must still come out in the order of their first step, across
+# detectors: the order in which their placements first show up in the
+# scoring hits, which are written step by step.
+#
 # An unknown sd_mode must stop the job, and so must merge_across_tracks
 # without sd_mode 'merged'.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
@@ -79,6 +85,51 @@ cat >"$workdir/shared_ids.gdml" <<'EOF'
 </gdml>
 EOF
 
+cat >"$workdir/two_detectors.gdml" <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<gdml>
+  <define/>
+  <materials/>
+  <solids>
+    <box name="WorldBox" x="4000" y="4000" z="8000" lunit="mm"/>
+    <box name="PlaneBox" x="1000" y="1000" z="5" lunit="mm"/>
+  </solids>
+  <structure>
+    <volume name="DetA">
+      <materialref ref="G4_Si"/>
+      <solidref ref="PlaneBox"/>
+    </volume>
+    <volume name="DetB">
+      <materialref ref="G4_Si"/>
+      <solidref ref="PlaneBox"/>
+    </volume>
+    <volume name="World">
+      <materialref ref="G4_AIR"/>
+      <solidref ref="WorldBox"/>
+      <physvol name="A_0" copynumber="0">
+        <volumeref ref="DetA"/>
+        <position name="A_0_pos" z="1000" unit="mm"/>
+      </physvol>
+      <physvol name="B_0" copynumber="0">
+        <volumeref ref="DetB"/>
+        <position name="B_0_pos" z="1500" unit="mm"/>
+      </physvol>
+      <physvol name="A_1" copynumber="1">
+        <volumeref ref="DetA"/>
+        <position name="A_1_pos" z="2000" unit="mm"/>
+      </physvol>
+      <physvol name="B_1" copynumber="1">
+        <volumeref ref="DetB"/>
+        <position name="B_1_pos" z="2500" unit="mm"/>
+      </physvol>
+    </volume>
+  </structure>
+  <setup name="Default" version="1.0">
+    <world ref="World"/>
+  </setup>
+</gdml>
+EOF
+
 cat >"$workdir/merged_hits.jsonnet" <<'EOF'
 local lib = import 'lib.libsonnet';
 local geometries = {
@@ -87,6 +138,14 @@ local geometries = {
     cpp: 'geometry_gdml_provider',
     gdml_file: std.extVar('gdml'),
     sensitive_volumes: [{ pattern: 'Det', detector: 'test_fixture' }],
+  },
+  two_detectors: {
+    cpp: 'geometry_gdml_provider',
+    gdml_file: std.extVar('gdml_two'),
+    sensitive_volumes: [
+      { pattern: 'DetA', detector: 'test_fixture' },
+      { pattern: 'DetB', detector: 'TimingDetector' },
+    ],
   },
 };
 {
@@ -120,6 +179,7 @@ run() {
     --ext-str events="$n" \
     --ext-str geometry="$geometry" \
     --ext-str gdml="$workdir/shared_ids.gdml" \
+    --ext-str gdml_two="$workdir/two_detectors.gdml" \
     --ext-str sd_mode="$mode" \
     --ext-str across="$across" \
     --ext-str simout="$workdir/${geometry}_$name.root" \
@@ -408,6 +468,63 @@ for geometry in builtin shared_ids; do
     "$workdir/${geometry}_across.root" "$workdir/${geometry}_across_mt.root" \
     "$geometry"
 done
+
+# Merged hits across two detectors: the order of their first step.
+cat >"$workdir/compare_order.py" <<'EOF'
+import os
+import sys
+
+import ROOT
+
+
+def placements(path):
+    # Each event's hits as (detector, track, node, half metre along z), in
+    # the order they were written. Planes here are 0.5 m apart.
+    reader = ROOT.RNTupleReader.Open("events", path)
+    number = reader.GetView["std::uint64_t"]("event_number")
+    view = reader.GetView["std::vector<SHiP::SimHit>"]("sim_hits")
+    alive.extend([reader, number, view])
+    return {
+        int(number(i)): [
+            (h.detector_id, h.track_id, h.geometry_node_id, round(h.position[2] / 500.0))
+            for h in view(i)
+        ]
+        for i in range(reader.GetNEntries())
+    }
+
+
+alive = []
+scoring, merged = placements(sys.argv[1]), placements(sys.argv[2])
+failures = []
+if sorted(scoring) != sorted(merged):
+    failures.append("the two runs wrote different events")
+interleaved = 0
+for event in sorted(scoring.keys() & merged.keys()):
+    # dict keeps the first appearance of each placement, in step order.
+    first = list(dict.fromkeys(scoring[event]))
+    if merged[event] != first:
+        failures.append(
+            f"event {event}: merged hits are not in the order of their first step"
+        )
+    detectors = [d for d, *_ in first]
+    interleaved += any(
+        a != b and b != c and a == c for a, b, c in zip(detectors, detectors[1:], detectors[2:])
+    )
+print(f"two_detectors: {interleaved} events whose first steps interleave the detectors")
+# Without interleaved detectors, grouping the hits by detector passes too.
+if interleaved == 0:
+    failures.append("no event interleaves the two detectors")
+for f in failures[:20]:
+    print("FAIL:", f)
+
+sys.stdout.flush()
+os._exit(1 if failures else 0)
+EOF
+
+run two_detectors scoring
+run two_detectors merged
+python3 "$workdir/compare_order.py" "$workdir/two_detectors_scoring.root" \
+  "$workdir/two_detectors_merged.root"
 
 # The two placements must really share their id: the geometry check warns.
 if ! grep -q "placements share an id" "$workdir/shared_ids_merged.log"; then

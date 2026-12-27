@@ -21,6 +21,7 @@
 #include <SHiP/QuantityView.hpp>
 #include <SHiP/SimHit.hpp>
 #include <SHiP/SimParticle.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -41,6 +42,28 @@ namespace SHiP::aegir::g4 {
 // Thread-local storage for current event data (per G4 worker thread)
 inline thread_local std::vector<SimHit> tl_hits;
 inline thread_local std::vector<SimParticle> tl_particles;
+// sd_mode 'merged': each detector has its own MergedScoringSD, so the order
+// one of them keeps is not the event's. Every new merged hit takes the next
+// number of this event; at the end of the event each sensitive detector
+// leaves its hits here, and flush_merged_hits() writes them in that order.
+inline thread_local std::uint64_t tl_merged_seq = 0;
+inline thread_local std::vector<std::pair<std::uint64_t, SimHit>> tl_merged;
+
+// Start an event's merged hits.
+inline void reset_merged_hits() {
+  tl_merged_seq = 0;
+  tl_merged.clear();
+}
+
+// Append the event's merged hits to tl_hits, in the order of their first
+// step.
+inline void flush_merged_hits() {
+  std::ranges::sort(tl_merged, {}, &std::pair<std::uint64_t, SimHit>::first);
+  for (auto& [seq, hit] : tl_merged) {
+    tl_hits.push_back(std::move(hit));
+  }
+  tl_merged.clear();
+}
 // Tracks a record_particles scoring plane marked for replay, with their state
 // at the crossing, in crossing order.
 inline thread_local std::vector<PlaneCrossing> tl_recorded_tracks;
@@ -205,7 +228,7 @@ class MergedScoringSD : public G4VSensitiveDetector {
                                      SHiP::aegir::clhep::energy(open.edep));
       SHiP::view::set_path_length(open.hit,
                                   SHiP::aegir::clhep::length(open.path));
-      tl_hits.push_back(open.hit);
+      tl_merged.emplace_back(open.seq, std::move(open.hit));
     }
     clear();
   }
@@ -234,7 +257,8 @@ class MergedScoringSD : public G4VSensitiveDetector {
     auto const [it, inserted] = index_.try_emplace(key_, open_.size());
     if (inserted) {
       open_.push_back({.hit = make_base_hit(step, detector_id_, id_depth_,
-                                            untagged_copy_number_)});
+                                            untagged_copy_number_),
+                       .seq = tl_merged_seq++});
     }
     auto& open = open_[it->second];
     auto const edep = step->GetTotalEnergyDeposit();
@@ -279,9 +303,10 @@ class MergedScoringSD : public G4VSensitiveDetector {
   };
 
   struct OpenHit {
-    SimHit hit;       // from the first step in the placement
-    double edep = 0;  // Geant4 internal units, summed
-    double path = 0;  // Geant4 internal units, summed
+    SimHit hit;             // from the first step in the placement
+    std::uint64_t seq = 0;  // the event's order of first steps
+    double edep = 0;        // Geant4 internal units, summed
+    double path = 0;        // Geant4 internal units, summed
     // merge_across_tracks only: each track's deposit here, and the largest.
     std::unordered_map<int, double> per_track;
     double lead = 0;  // Geant4 internal units

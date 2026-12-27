@@ -286,12 +286,16 @@ add_test(
 )
 
 # Installed config: install aegir into a scratch prefix and build a project
-# against it with find_package(aegir), as aegir-genie does.
+# against it with find_package(aegir), as aegir-genie does. The project gets
+# this build's search settings: the data-model and phlex configs found here,
+# and CMAKE_PREFIX_PATH, colon-separated so that it stays one argument.
+string(REPLACE ";" ":" AEGIR_TEST_PREFIX_PATH "${CMAKE_PREFIX_PATH}")
 add_test(
     NAME installed_config
     COMMAND
         ${CMAKE_CURRENT_SOURCE_DIR}/scripts/installed_config.sh
         ${CMAKE_BINARY_DIR} ${CMAKE_CXX_COMPILER} ${CMAKE_GENERATOR}
+        ${SHiPDataModel_DIR} ${phlex_DIR} "${AEGIR_TEST_PREFIX_PATH}"
 )
 
 # Render: every workflow in workflows/ evaluates with jsonnet. Most of them are

@@ -15,7 +15,8 @@
 #     handling and default EventHeader (weight 1.0, original_event_id -1) with
 #     warnings,
 #   - missing required branch, wrong tree name, unopenable file, wrong branch
-#     type, and wrong branch layout fail clearly at open time,
+#     type, and wrong branch layout (including an extra leaf in a branch)
+#     fail clearly at open time,
 #   - requesting entries past the end of the tree fails loudly with exhaustion.
 # Relies on PHLEX_PLUGIN_PATH being set (activate.sh does this under `pixi run`).
 set -euo pipefail
@@ -205,6 +206,29 @@ def write_bad_layout(path):
     f.Close()
 
 
+def write_extra_leaf(path):
+    """Tree where EvtVtx carries a second leaf after the expected one. Bound
+    to the reader's 4-double buffer, the extra leaf would be written past it."""
+    f = ROOT.TFile.Open(path, "RECREATE")
+    t = ROOT.TTree("gRooTracker", "extra leaf")
+    vtx = array.array("d", [0.0] * 5)
+    n = array.array("i", [1])
+    pdg = array.array("i", [13])
+    status = array.array("i", [1])
+    fm = array.array("i", [-1])
+    p4 = array.array("d", [0.0, 0.0, 1.0, 1.0])
+
+    t.Branch("EvtVtx", vtx, "EvtVtx[4]/D:extra/D")
+    t.Branch("StdHepN", n, "StdHepN/I")
+    t.Branch("StdHepPdg", pdg, "StdHepPdg[StdHepN]/I")
+    t.Branch("StdHepStatus", status, "StdHepStatus[StdHepN]/I")
+    t.Branch("StdHepFm", fm, "StdHepFm[StdHepN]/I")
+    t.Branch("StdHepP4", p4, "StdHepP4[StdHepN][4]/D")
+    t.Fill()
+    t.Write()
+    f.Close()
+
+
 def write_missing_branch(path):
     """Tree missing the required StdHepN branch."""
     f = ROOT.TFile.Open(path, "RECREATE")
@@ -221,6 +245,7 @@ write_minimal(os.path.join(outdir, "minimal.root"))
 write_bad_type(os.path.join(outdir, "bad_type.root"))
 write_bad_layout(os.path.join(outdir, "bad_layout.root"))
 write_missing_branch(os.path.join(outdir, "missing_branch.root"))
+write_extra_leaf(os.path.join(outdir, "extra_leaf.root"))
 os._exit(0)
 EOF
 
@@ -415,6 +440,8 @@ expect_failure missing_branch "$workdir/missing_branch.root" gRooTracker 1 0 \
 expect_failure bad_type "$workdir/bad_type.root" gRooTracker 1 0 \
   "does not have the expected rootracker type"
 expect_failure bad_layout "$workdir/bad_layout.root" gRooTracker 1 0 \
+  "does not have the expected rootracker layout"
+expect_failure extra_leaf "$workdir/extra_leaf.root" gRooTracker 1 0 \
   "does not have the expected rootracker layout"
 expect_failure exhaustion "$workdir/full.root" gRooTracker 4 0 \
   "genie_reader_source: input exhausted"

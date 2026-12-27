@@ -281,7 +281,10 @@ class GenieReaderSource {
   TBranch* enable_fixed_branch(char const* name, T* address, int expected_len) {
     TBranch* const branch = require_branch(name);
     TLeaf const* const leaf = branch->GetLeaf(name);
-    if (leaf == nullptr || leaf->GetLeafCount() != nullptr ||
+    // One leaf only: SetBranchAddress lays any further leaves out after our
+    // buffer, and GetEntry would write past it.
+    if (leaf == nullptr || branch->GetNleaves() != 1 ||
+        leaf->GetLeafCount() != nullptr ||
         leaf->GetLenStatic() != expected_len) {
       throw std::runtime_error("genie_reader_source: branch '" +
                                std::string{name} + "' in '" + file_name_ +
@@ -298,7 +301,8 @@ class GenieReaderSource {
                                  int expected_static_len) {
     TBranch* const branch = require_branch(name);
     TLeaf const* const leaf = branch->GetLeaf(name);
-    if (leaf == nullptr || leaf->GetLeafCount() != count_leaf ||
+    if (leaf == nullptr || branch->GetNleaves() != 1 ||
+        leaf->GetLeafCount() != count_leaf ||
         leaf->GetLenStatic() != expected_static_len) {
       throw std::runtime_error("genie_reader_source: branch '" +
                                std::string{name} + "' in '" + file_name_ +

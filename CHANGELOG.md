@@ -2,6 +2,136 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.7.0] - 2026-12-27
+
+### Features
+
+- *(geant4)* Add an option to skip the pre-equilibrium stage
+- *(workflows)* Pass ecut and pre_equilibrium to the fixed-target benchmark
+- *(source)* Import EventCalc-SHiP LLP decay records
+- *(eventcalc)* Record the LLP, untracked, ahead of its daughters
+- *(geant4)* Add sd_mode 'merged', one hit per track and placement
+- *(geant4)* Add merge_across_tracks, one hit per placement
+- *(output)* Record job provenance next to the events
+- Add dimuon boost
+- *(geant4)* Add an option to skip late radioactive decays
+- *(geant4)* [**breaking**] Choose the nuclear de-excitation as full, no_pre_equilibrium or none
+- *(output)* Log how many events were written and dropped
+- *(field)* Choose the field outside a map, warn about clamped borders
+- *(field)* [**breaking**] Give no field outside a map by default
+- *(g4)* Carry per-particle weights through the simulation
+- Weight boosted dimuon processes back during the simulation
+- *(g4)* Log sensitive-volume and field attachments, allow exact names
+
+### Bug fixes
+
+- Use ROOT.RFile in compare_histograms.py with ROOT 6.42
+- *(pixi)* Diff clang-tidy-diff against the merge base
+- *(geant4)* Keep the excitation handler on with pre_equilibrium off
+- *(output)* Extend h_hit_z to the full detector length
+- *(geant4)* Clear older clang-tidy findings in the SD and field code
+- *(workflows)* Move the tutorial's field and geometry to resources
+- *(geometry)* Harden GDML and GeoModel path checks and modernize builtin loop
+- *(bench)* Harden run_benchmark.py timeouts, temp dirs, and rc reporting
+- *(scripts)* Anchor PATH and empty search-path entries before changing directory
+- *(test)* Put the geometry under resources in geometry_provider_validation
+- *(workflows)* Give lib.geomodel_geometry the detector's sensitive volumes
+- *(geant4)* Fail on a sensitive_volumes entry that labels no volume
+- *(output)* Check the fill-state pool before use
+- *(workflows)* Record each job's configuration in its provenance
+- *(workflows)* Pass the EventCalc event total to the output
+- *(workflows)* Record overrides made after lib.with_run_info
+- Keep the perf report fallback from failing on SIGPIPE
+- Make the benchmarks work with hyperfine 2
+- Make install-hooks work with prek 0.6
+- Check the hooks path and drop old hook registrations
+- Require prek 0.6.1, the first with uninstall --scope
+- *(output)* Keep the provenance record when a seed is negative
+- *(geant4)* Count entries that are not final state at debug level
+- *(geant4)* Tighten correctness, config validation, and tracing
+- *(trace)* Build the trace closer in the writer's one-time initialisation
+- *(plane_particles)* Reject invalid generator mothers instead of dropping them
+- *(g4)* Keep the track weight on recorded plane crossings
+- *(g4)* Report node ids shared across a detector's volumes
+- *(g4)* Address clang-tidy on the cross-volume id check
+- *(g4)* Tell same-named volumes apart in the cross-volume id check
+- *(g4)* Use string_view::contains for pattern entries
+- *(g4)* Log the field attachments that take effect
+
+### Refactor
+
+- Apply clang-tidy's mechanical fixes
+- Return std::expected from config parse helpers
+- [**breaking**] Register the geometry and the field as phlex resources
+- *(output)* Harden sim_output_module and extract root_compat.hpp
+- Read older data-model files directly now that ROOT 6.42 is locked
+- *(geant4)* Report one sensitive_volumes failure per entry
+- *(field)* Load field maps with explicit directories
+
+### Documentation
+
+- Link documentation site from README
+- *(geant4)* Spell out what pre_equilibrium changes in the yields
+- *(geant4)* Add the energy-cut scan of pre_equilibrium
+- *(geant4)* Update the pre_equilibrium timings after the fix
+- *(geant4)* Correct the share of time the pre-equilibrium stage takes
+- *(geant4)* Flag the pre_equilibrium particle counts as predating the fix
+- *(geant4)* Compare yields with the fixed pre_equilibrium option
+- *(geant4)* Include the last batch job in the pre_equilibrium yields
+- *(geant4)* Report the charged-pion excess with pre_equilibrium off
+- *(geant4)* Say where merged hits go among the event's hits
+- *(geant4)* Update the geometry-thread comments for the #2747 fix
+- List Geant4 11.5 as the minimum
+- Add a Codecov badge to the README
+- Fix aegir::source_helper CMake target name in README
+- *(workflows)* Say which GeoModel hits have no geometry_node_id
+- Describe the provenance test and record in place of the file summary
+- Link the lxplus and HTCondor instructions
+- *(geant4)* Time and compare the three nuclear de-excitation modes
+- Give phlex -j as the Geant4 concurrency default
+- Name the phlex version in the source-stage note
+- *(geant4)* Name the releases with the old crossing path length
+- Add Zenodo DOI badge and cite the Zenodo record
+
+### Styling
+
+- *(geant4)* Format the unknown sd_mode error
+
+### Testing
+
+- *(geant4)* Check merged hits on placements that share a node id
+- Render every workflow with jsonnet
+- Add a GDML copy of the builtin geometry
+- Put the provenance test's geometry and field under resources
+- *(geometry)* Follow the shared geometry database lookup
+- Give each part of dimuon_boost_test its own function
+- *(weights)* Expect 1/factor for each boosted muon pair on the way
+- *(g4)* Check for no field warning in the checked run's output
+
+### Miscellaneous
+
+- Update pixi lock file
+- Pick the coverage build directory from the pixi environment
+- Move pixi lock updates to Renovate
+- Test against the split geometry service packages
+- Check the aggregator jobs with check-jobs
+- *(main-deps)* Take geometry-service-core from the nightly channel too
+
+### Build
+
+- Pin GCC 15 for pixi source builds
+- Require Geant4 11.4
+- Require Geant4 11.5
+- *(pythia8)* Query pythia8-config for libdir and includedir
+- Link plane_particles_test against the data-model 0.6 targets
+- Require ROOT 6.42 in CMake and the README
+- Require data-model 0.7
+- Run benchmarks as pixi tasks instead of just
+- Warm up before timing the fixed-target benchmark
+- Add matplotlib to the bench environment
+- Run every benchmark and profile through one bench and one profile task
+- Move to geometry service 0.7
+- Lock the published geometry service 0.7.0
 ## [0.6.0] - 2026-11-27
 
 ### Features

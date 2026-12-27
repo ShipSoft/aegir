@@ -49,10 +49,14 @@ inline thread_local std::vector<SimParticle> tl_particles;
 inline thread_local std::uint64_t tl_merged_seq = 0;
 inline thread_local std::vector<std::pair<std::uint64_t, SimHit>> tl_merged;
 
-// Start an event's merged hits.
+// Start an event's merged hits. An outlier event's buffer is released
+// rather than kept for the worker's lifetime.
 inline void reset_merged_hits() {
   tl_merged_seq = 0;
   tl_merged.clear();
+  if (tl_merged.capacity() > kMaxPreReserve) {
+    release_buffer(tl_merged);
+  }
 }
 
 // Append the event's merged hits to tl_hits, in the order of their first

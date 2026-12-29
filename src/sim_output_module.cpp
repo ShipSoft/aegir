@@ -866,6 +866,7 @@ class SimNoop {
 
 PHLEX_REGISTER_ALGORITHMS(m, config) {
   using namespace phlex;
+  using phlex::literals::operator""_id;
 
   auto const mode = config.get<std::string>("mode", std::string{"mc_only"});
   auto const rntuple_file =
@@ -918,16 +919,14 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
   if (mode == "noop") {
     auto const noop = m.make<MCNoop>();
     noop.observe("noop", &MCNoop::observe, concurrency::unlimited)
-        .input_family(product_selector{.creator = "mc_particles"_id,
-                                       .layer = "event"_id});
+        .input_family(
+            product_selector{.creator = "mc_particles", .layer = "event"_id});
   } else if (mode == "noop_full") {
     auto const noop = m.make<SimNoop>();
     noop.observe("noop", &SimNoop::observe, concurrency::unlimited)
         .input_family(
-            product_selector{.creator = "mc_particles"_id, .layer = "event"_id},
-            product_selector{.creator = "geant4"_id,
-                             .layer = "event"_id,
-                             .suffix = "sim_result"_id});
+            product_selector{.creator = "mc_particles", .layer = "event"_id},
+            product_selector{.layer = "event"_id, .suffix = "sim_result"_id});
   } else if (mode == "mc_only") {
     auto const writer = m.make<MCRNTupleWriter>(
         rntuple_file, static_cast<std::size_t>(cluster_mib),
@@ -941,15 +940,14 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
         .observe("write_rntuple", &MCRNTupleWriter::write,
                  concurrency::unlimited)
         .input_family(
-            product_selector{.creator = "mc_particles"_id, .layer = "event"_id},
-            product_selector{.creator = "event_header"_id,
-                             .layer = "event"_id});
+            product_selector{.creator = "mc_particles", .layer = "event"_id},
+            product_selector{.creator = "event_header", .layer = "event"_id});
 
     auto const histogrammer = m.make<MCHistogrammer>(histo_file);
     histogrammer
         .observe("validate", &MCHistogrammer::observe, concurrency::unlimited)
-        .input_family(product_selector{.creator = "mc_particles"_id,
-                                       .layer = "event"_id});
+        .input_family(
+            product_selector{.creator = "mc_particles", .layer = "event"_id});
   } else {
     auto const filter_empty = config.get<bool>("filter_empty", false);
 
@@ -965,23 +963,17 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
         .observe("write_rntuple", &SimRNTupleWriter::write,
                  concurrency::unlimited)
         .input_family(
-            product_selector{.creator = "mc_particles"_id, .layer = "event"_id},
-            product_selector{.creator = "geant4"_id,
-                             .layer = "event"_id,
-                             .suffix = "sim_result"_id},
-            product_selector{.creator = "geant4"_id,
-                             .layer = "event"_id,
+            product_selector{.creator = "mc_particles", .layer = "event"_id},
+            product_selector{.layer = "event"_id, .suffix = "sim_result"_id},
+            product_selector{.layer = "event"_id,
                              .suffix = "plane_particles"_id},
-            product_selector{.creator = "event_header"_id,
-                             .layer = "event"_id});
+            product_selector{.creator = "event_header", .layer = "event"_id});
 
     auto const histogrammer = m.make<SimHistogrammer>(histo_file);
     histogrammer
         .observe("validate", &SimHistogrammer::observe, concurrency::unlimited)
         .input_family(
-            product_selector{.creator = "mc_particles"_id, .layer = "event"_id},
-            product_selector{.creator = "geant4"_id,
-                             .layer = "event"_id,
-                             .suffix = "sim_result"_id});
+            product_selector{.creator = "mc_particles", .layer = "event"_id},
+            product_selector{.layer = "event"_id, .suffix = "sim_result"_id});
   }
 }

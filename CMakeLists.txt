@@ -25,7 +25,7 @@ option(
 # Dependencies. The installed aegirConfig.cmake asks for data-model and phlex
 # too, with the same versions, set once here.
 set(AEGIR_SHIPDATAMODEL_VERSIONS 0.7...<0.8)
-set(AEGIR_PHLEX_VERSION 0.4.1)
+set(AEGIR_PHLEX_VERSION 0.5)
 find_package(SHiPDataModel ${AEGIR_SHIPDATAMODEL_VERSIONS} REQUIRED)
 find_package(SHiPFieldService 0.6.1...<0.7 REQUIRED COMPONENTS G4Adapter MapIO)
 

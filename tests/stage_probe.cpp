@@ -19,7 +19,8 @@
 
 PHLEX_REGISTER_ALGORITHMS(m, config) {
   using namespace phlex;
-  using phlex::experimental::identifier;
+  using phlex::literals::operator""_id;
+  using phlex::identifier;
 
   identifier const stage{config.get<std::string>("stage")};
 
@@ -27,10 +28,10 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
        "probe_particles", [](std::vector<SHiP::MCParticle> const&) {},
        concurrency::unlimited)
       .input_family(product_selector{
-          .creator = "mc_particles"_id, .layer = "event"_id, .stage = stage});
+          .creator = "mc_particles", .layer = "event"_id, .stage = stage});
 
   m.observe(
        "probe_header", [](SHiP::EventHeader const&) {}, concurrency::unlimited)
       .input_family(product_selector{
-          .creator = "event_header"_id, .layer = "event"_id, .stage = stage});
+          .creator = "event_header", .layer = "event"_id, .stage = stage});
 }

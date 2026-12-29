@@ -63,15 +63,13 @@ template <typename Registrar>
 void provide_mc_particles(Registrar& s, mc_particle_generator generate,
                           phlex::concurrency max_concurrency,
                           event_header_generator generate_header = {}) {
-  s.provide(
-       "generate_particles",
-       [generate = std::move(generate)](phlex::data_cell_index const& id)
-           -> std::vector<SHiP::MCParticle> { return generate(id); },
-       max_concurrency)
-      .output_product("mc_particles", "particles", "event");
+  s.provide([generate = std::move(generate)](phlex::data_cell_index const& id)
+                -> std::vector<SHiP::MCParticle> { return generate(id); },
+            max_concurrency)
+      .index_set("event")
+      .output_product("mc_particles", "particles");
 
   s.provide(
-       "generate_header",
        [generate_header = std::move(generate_header)](
            phlex::data_cell_index const& id) -> SHiP::EventHeader {
          // Unweighted default: every event counts once, no provenance.
@@ -81,7 +79,8 @@ void provide_mc_particles(Registrar& s, mc_particle_generator generate,
          return generate_header(id);
        },
        max_concurrency)
-      .output_product("event_header", "header", "event");
+      .index_set("event")
+      .output_product("event_header", "header");
 }
 
 // For phlex::source generators: read the required `stage` key of the
@@ -112,25 +111,27 @@ inline phlex::provider_bundles mc_particle_provider_bundles(
   std::string const layer = "event";
 
   product_specification particles_spec{
-      algorithm_name::create("mc_particles"), identifier{"particles"},
+      phlex::node_name{"mc_particles"}, phlex::identifier{"particles"},
       make_type_id<std::vector<SHiP::MCParticle>>()};
 
-  if (selector.match(particles_spec, identifier{layer}, identifier{stage})) {
+  if (selector.match(particles_spec, phlex::identifier{layer},
+                     phlex::identifier{stage})) {
     bundles.push_back(phlex::provider_bundle{
         .provider_function =
             [generate = std::move(generate)](phlex::data_cell_index const& id)
             -> product_ptr { return product_for(generate(id)); },
         .max_concurrency = max_concurrency,
         .spec = std::move(particles_spec),
-        .layer = layer,
-        .stage = stage});
+        .layer = phlex::identifier{layer},
+        .stage = phlex::identifier{stage}});
   }
 
-  product_specification header_spec{algorithm_name::create("event_header"),
-                                    identifier{"header"},
+  product_specification header_spec{phlex::node_name{"event_header"},
+                                    phlex::identifier{"header"},
                                     make_type_id<SHiP::EventHeader>()};
 
-  if (selector.match(header_spec, identifier{layer}, identifier{stage})) {
+  if (selector.match(header_spec, phlex::identifier{layer},
+                     phlex::identifier{stage})) {
     bundles.push_back(phlex::provider_bundle{
         .provider_function =
             [generate_header = std::move(generate_header)](
@@ -143,8 +144,8 @@ inline phlex::provider_bundles mc_particle_provider_bundles(
         },
         .max_concurrency = max_concurrency,
         .spec = std::move(header_spec),
-        .layer = layer,
-        .stage = stage});
+        .layer = phlex::identifier{layer},
+        .stage = phlex::identifier{stage}});
   }
 
   return bundles;

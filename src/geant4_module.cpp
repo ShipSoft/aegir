@@ -985,6 +985,7 @@ void validate_config(Geant4SimConfig const& cfg) {
 
 PHLEX_REGISTER_ALGORITHMS(m, config) {
   using namespace phlex;
+  using phlex::literals::operator""_id;
 
   namespace su = SHiP::units;
 
@@ -1105,7 +1106,7 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
   g4.transform("simulate", &Geant4Sim::simulate,
                concurrency{static_cast<std::size_t>(num_threads)})
       .input_family(
-          product_selector{.creator = "mc_particles"_id, .layer = "event"_id},
+          product_selector{.creator = "mc_particles", .layer = "event"_id},
           resource<SHiP::aegir::GeometryResource>{},
           resource<SHiP::aegir::FieldResource>{})
       .output_product_suffixes("sim_result", "plane_particles");

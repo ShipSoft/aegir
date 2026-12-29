@@ -26,6 +26,7 @@ It writes a JSON summary per file and, unless --no-plots, a set of PNGs.
 """
 
 import argparse
+import itertools
 import json
 import math
 import os
@@ -131,18 +132,30 @@ def source_distance_m(h2):
     return 1.0 / slope if slope else None
 
 
-# Fewer time bins with entries than this cannot resolve a sweep's turns.
-MIN_SWEEP_BINS = 20
+# The largest stretch of the spill [s] without entries that still lets the
+# turns be counted: unwrapping needs less than half a turn between samples,
+# so this resolves sweeps up to 10 turns/s (the P42 sweep makes about 4).
+# The turns are per spill, so the stretches before the first and after the
+# last entry count too.
+MAX_SWEEP_GAP_S = 0.05
 
 
-def occupied_centres(cx, cy):
-    """The centre's (x, y) in the time bins with entries in both profiles."""
-    bins = [
+def occupied_bins(cx, cy):
+    """The time bins with entries in both profiles."""
+    return [
         b
         for b in range(1, N_TIME_BINS + 1)
         if cx.GetBinEntries(b) > 0 and cy.GetBinEntries(b) > 0
     ]
-    return [cx.GetBinContent(b) for b in bins], [cy.GetBinContent(b) for b in bins]
+
+
+def largest_gap_s(bins):
+    """The longest stretch of the spill [s] without an occupied bin, its two
+    ends included."""
+    if not bins:
+        return 1.0
+    edges = [0, *bins, N_TIME_BINS + 1]
+    return (max(b - a for a, b in itertools.pairwise(edges)) - 1) / N_TIME_BINS
 
 
 def unwrapped_turns(xs, ys):
@@ -272,11 +285,15 @@ def analyse(path, entries, outdir, plots):
 
     cx, cy = g["cx"], g["cy"]
     # Empty time bins (a partial read) would count as a centre at 0.
-    xs, ys = occupied_centres(cx, cy)
-    summary["time_bins_with_entries"] = len(xs)
-    if len(xs) < MIN_SWEEP_BINS:
+    bins = occupied_bins(cx, cy)
+    xs = [cx.GetBinContent(b) for b in bins]
+    ys = [cy.GetBinContent(b) for b in bins]
+    gap = largest_gap_s(bins)
+    summary["time_bins_with_entries"] = len(bins)
+    summary["largest_time_gap_s"] = gap
+    if gap > MAX_SWEEP_GAP_S:
         print(
-            f"{name}: only {len(xs)} time bins with entries, too few to look for a sweep",
+            f"{name}: {gap * 1000:.0f} ms of the spill without entries, too long to look for a sweep",
             file=sys.stderr,
         )
         turns, motion = 0.0, 0.0

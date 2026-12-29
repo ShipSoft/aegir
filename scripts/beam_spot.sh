@@ -112,6 +112,8 @@ for _, x, y, z, px, py, pz, t in fixed:
     check(f"fixed: time {t}", t == 0)
 
 ns_per_s = 1e9  # the spill time is in s, MCParticle times in ns
+# Each run's checks loop over its events, so an empty run would pass them.
+check("sweep: 200 events", len(load("sweep")) == 200)
 for n, x, y, _, *_rest, t in load("sweep"):
     phase = 2 * math.pi * -4.0 * (t / ns_per_s) - math.pi / 2
     check(f"sweep: event {n} spill time {t} ns", 0 <= t < ns_per_s)
@@ -140,6 +142,7 @@ check("spot: another seed, other events", load("spot_seed2") != spot)
 
 mm_per_m = 1000.0
 tx, ty = 30.0 / (100.0 * mm_per_m), -20.0 / (150.0 * mm_per_m)
+check("angle: 50 events", len(load("angle")) == 50)
 for n, x, y, z, px, py, pz, _ in load("angle"):
     check(f"angle: event {n} slope ({px / pz}, {py / pz})", close(px / pz, tx, 1e-9) and close(py / pz, ty, 1e-9))
     check(f"angle: event {n} |p|", close(math.sqrt(px * px + py * py + pz * pz), 10.0))
@@ -152,6 +155,7 @@ for n, x, y, z, px, py, pz, _ in load("angle"):
         close(math.dist((x, y, z), (30.0, -20.0, 0.0)), 500.0),
     )
 
+check("sweep_angle: 50 events", len(load("sweep_angle")) == 50)
 for n, x, y, z, px, py, pz, t in load("sweep_angle"):
     sweep = 50.0 * math.cos(2 * math.pi * 3.0 * (t / ns_per_s))
     want = 10.0 / (100.0 * mm_per_m) + sweep / (120.0 * mm_per_m)

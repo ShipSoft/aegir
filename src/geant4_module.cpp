@@ -108,6 +108,7 @@ using SHiP::aegir::g4::ScoringPlaneConfig;
 using SHiP::aegir::g4::ScoringShape;
 using SHiP::aegir::g4::SDMode;
 using SHiP::aegir::g4::SecondaryStackingAction;
+using SHiP::aegir::g4::tl_event_start;
 using SHiP::aegir::g4::tl_hits;
 using SHiP::aegir::g4::tl_lineage;
 using SHiP::aegir::g4::tl_lineage_map;
@@ -529,6 +530,18 @@ class Geant4Sim {
     // G4State_EventProc internally and back when done.
     auto* state_mgr = G4StateManager::GetStateManager();
     state_mgr->SetNewState(G4State_GeomClosed);
+    // The event starts with its earliest primary: with beam_spot's keep_time
+    // that is up to a spill after 0, and time cuts must not see the offset.
+    // One pass along the vertex list: GetPrimaryVertex(i) walks it from the
+    // head each time.
+    tl_event_start = 0.0;
+    if (auto const* first = event->GetPrimaryVertex()) {
+      tl_event_start = first->GetT0();
+      for (auto const* vertex = first->GetNext(); vertex != nullptr;
+           vertex = vertex->GetNext()) {
+        tl_event_start = std::min(tl_event_start, vertex->GetT0());
+      }
+    }
     {
       AEGIR_TRACE_EVENT("g4", "ProcessOneEvent");
       tl_kernel->GetEventManager()->ProcessOneEvent(event.get());
@@ -1099,13 +1112,19 @@ PHLEX_REGISTER_ALGORITHMS(m, config) {
         "double-count the event");
   }
 
+  // The creator of the particles to track: the generator's mc_particles, or
+  // a transform of them such as beam_spot_module.
+  auto const particles_from =
+      config.get<std::string>("particles_from", std::string{"mc_particles"});
+
   auto const num_threads = cfg.concurrency;
   auto const g4 = m.make<Geant4Sim>(std::move(cfg));
 
   g4.transform("simulate", &Geant4Sim::simulate,
                concurrency{static_cast<std::size_t>(num_threads)})
       .input_family(
-          product_selector{.creator = "mc_particles"_id, .layer = "event"_id},
+          product_selector{.creator = experimental::identifier{particles_from},
+                           .layer = "event"_id},
           resource<SHiP::aegir::GeometryResource>{},
           resource<SHiP::aegir::FieldResource>{})
       .output_product_suffixes("sim_result", "plane_particles");

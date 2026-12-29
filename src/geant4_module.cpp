@@ -532,10 +532,15 @@ class Geant4Sim {
     state_mgr->SetNewState(G4State_GeomClosed);
     // The event starts with its earliest primary: with beam_spot's keep_time
     // that is up to a spill after 0, and time cuts must not see the offset.
+    // One pass along the vertex list: GetPrimaryVertex(i) walks it from the
+    // head each time.
     tl_event_start = 0.0;
-    for (G4int v = 0; v < event->GetNumberOfPrimaryVertex(); ++v) {
-      auto const t = event->GetPrimaryVertex(v)->GetT0();
-      tl_event_start = v == 0 ? t : std::min(tl_event_start, t);
+    if (auto const* first = event->GetPrimaryVertex()) {
+      tl_event_start = first->GetT0();
+      for (auto const* vertex = first->GetNext(); vertex != nullptr;
+           vertex = vertex->GetNext()) {
+        tl_event_start = std::min(tl_event_start, vertex->GetT0());
+      }
     }
     {
       AEGIR_TRACE_EVENT("g4", "ProcessOneEvent");

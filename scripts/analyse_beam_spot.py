@@ -124,16 +124,37 @@ def flat_top(h):
 
 def source_distance_m(h2):
     """Distance [m] to the point the spot seems to come from: x / x'."""
-    slope = h2.GetCovariance() / h2.GetRMS(1) ** 2  # mrad per mm
+    rms = h2.GetRMS(1)
+    if rms == 0:  # zero or one entry
+        return None
+    slope = h2.GetCovariance() / rms**2  # mrad per mm
     return 1.0 / slope if slope else None
 
 
+# Fewer time bins with entries than this cannot resolve a sweep's turns.
+MIN_SWEEP_BINS = 20
+
+
+def occupied_centres(cx, cy):
+    """The centre's (x, y) in the time bins with entries in both profiles."""
+    bins = [
+        b
+        for b in range(1, N_TIME_BINS + 1)
+        if cx.GetBinEntries(b) > 0 and cy.GetBinEntries(b) > 0
+    ]
+    return [cx.GetBinContent(b) for b in bins], [cy.GetBinContent(b) for b in bins]
+
+
 def unwrapped_turns(xs, ys):
-    """Turns of the centre around the origin over the spill (sign: sense)."""
+    """Turns of the centre around its mean position over the spill (sign:
+    sense). Around the origin, a sweep centred away from it would barely turn."""
+    if not xs:
+        return 0.0
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
     angle, prev, offset = 0.0, None, 0.0
     first = None
     for x, y in zip(xs, ys):
-        a = math.atan2(y, x)
+        a = math.atan2(y - my, x - mx)
         if prev is not None:
             while a + offset - prev > math.pi:
                 offset -= 2 * math.pi
@@ -250,16 +271,24 @@ def analyse(path, entries, outdir, plots):
     }
 
     cx, cy = g["cx"], g["cy"]
-    xs = [cx.GetBinContent(b) for b in range(1, N_TIME_BINS + 1)]
-    ys = [cy.GetBinContent(b) for b in range(1, N_TIME_BINS + 1)]
-    turns = unwrapped_turns(xs, ys)
-    # Swept if the centre moves by more than a few mm: with an unswept beam
-    # the centre sits near the origin and its angle jitters, so the turn
-    # count alone can be noise.
-    motion = math.sqrt(
-        sum((v - sum(xs) / len(xs)) ** 2 for v in xs) / len(xs)
-        + sum((v - sum(ys) / len(ys)) ** 2 for v in ys) / len(ys)
-    )
+    # Empty time bins (a partial read) would count as a centre at 0.
+    xs, ys = occupied_centres(cx, cy)
+    summary["time_bins_with_entries"] = len(xs)
+    if len(xs) < MIN_SWEEP_BINS:
+        print(
+            f"{name}: only {len(xs)} time bins with entries, too few to look for a sweep",
+            file=sys.stderr,
+        )
+        turns, motion = 0.0, 0.0
+    else:
+        turns = unwrapped_turns(xs, ys)
+        # Swept if the centre moves by more than a few mm: with an unswept
+        # beam the centre sits still and its angle jitters, so the turn count
+        # alone can be noise.
+        motion = math.sqrt(
+            sum((v - sum(xs) / len(xs)) ** 2 for v in xs) / len(xs)
+            + sum((v - sum(ys) / len(ys)) ** 2 for v in ys) / len(ys)
+        )
     swept = motion > 5.0 and abs(turns) > 0.5
     summary["swept"] = swept
     summary["centre_motion_rms_mm"] = motion
@@ -430,6 +459,17 @@ def main():
     ROOT.gROOT.SetBatch(True)
     if not args.entries:  # Range, for --entries, needs a single thread
         ROOT.EnableImplicitMT(args.threads)
+    # One summary per input, named after the file: two inputs of the same
+    # name would overwrite each other's.
+    names = {}
+    for f in args.files:
+        names.setdefault(os.path.basename(f).removesuffix(".root"), []).append(f)
+    clashes = [paths for paths in names.values() if len(paths) > 1]
+    if clashes:
+        sys.exit(
+            "analyse_beam_spot: inputs with the same name would write the same summary: "
+            + "; ".join(", ".join(paths) for paths in clashes)
+        )
     for f in args.files:
         s = analyse(f, args.entries, args.outdir, not args.no_plots)
         sp = s["spot"]

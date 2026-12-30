@@ -15,6 +15,8 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scripts/test_helpers.sh
+source "$here/test_helpers.sh"
 workflows="$here/../workflows"
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
@@ -43,7 +45,7 @@ phlex -j 8 -c <(jsonnet -J "$workflows" \
   --ext-str histofile="$workdir/hist.root" \
   "$workdir/write.jsonnet")
 
-count=$(python3 "$here/count_entries.py" "$workdir/out.root")
+count=$(rntuple_entries "$workdir/out.root")
 [ "$count" = "$n" ] || { echo "writer_pool: expected $n events, got $count"; exit 1; }
 python3 "$here/check_provenance.py" "$workdir/out.root" "$n" "$n" "$n"
 

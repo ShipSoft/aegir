@@ -18,6 +18,8 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=scripts/test_helpers.sh
+source "$here/test_helpers.sh"
 workdir=$(mktemp -d)
 trap 'rm -rf "$workdir"' EXIT
 
@@ -27,14 +29,14 @@ n=8  # events written to the input file
 # the event header the source published. The committed file_read.jsonnet runs
 # Geant4, which this check does not need.
 cat >"$workdir/read.jsonnet" <<'EOF'
-local n_events = std.parseInt(std.extVar('events'));
+local input = std.extVar('infile');
 {
   stage: 'simulation',
-  driver: { cpp: 'generate_layers', layers: { event: { total: n_events } } },
+  driver: { cpp: 'rntuple_entries', input_file: input },
   sources: {
     input: {
       cpp: 'file_source',
-      input_file: std.extVar('infile'),
+      input_file: input,
       product: 'mc_particles',
       skip: 0,
     },
@@ -45,7 +47,6 @@ local n_events = std.parseInt(std.extVar('events'));
       mode: 'mc_only',
       rntuple_file: std.extVar('simout'),
       histo_file: std.extVar('histo'),
-      n_events_requested: n_events,
     },
   },
 }
@@ -147,7 +148,6 @@ EOF
 python3 "$workdir/make_header_input.py" "$workdir/header_input.root" "$n" \
   --event-number
 phlex -c <(jsonnet \
-  --ext-str events="$n" \
   --ext-str infile="$workdir/header_input.root" \
   --ext-str simout="$workdir/sim_header.root" \
   --ext-str histo="$workdir/valid_header.root" \
@@ -159,12 +159,11 @@ python3 "$workdir/check_header.py" "$workdir/sim_header.root" \
 #    publishes the unweighted default rather than failing to open the view.
 python3 "$workdir/make_header_input.py" "$workdir/legacy_input.root" "$n" --no-header
 phlex -c <(jsonnet \
-  --ext-str events="$n" \
   --ext-str infile="$workdir/legacy_input.root" \
   --ext-str simout="$workdir/sim_legacy.root" \
   --ext-str histo="$workdir/valid_legacy.root" \
   "$workdir/read.jsonnet")
-got=$(python3 "$here/count_entries.py" "$workdir/sim_legacy.root")
+got=$(rntuple_entries "$workdir/sim_legacy.root")
 [ "$got" = "$n" ] || { echo "legacy read: expected $n events, got $got"; exit 1; }
 python3 "$workdir/check_header.py" "$workdir/sim_legacy.root" --default
 
@@ -173,7 +172,6 @@ python3 "$workdir/check_header.py" "$workdir/sim_legacy.root" --default
 python3 "$workdir/make_header_input.py" "$workdir/unset_input.root" "$n" \
   --event-number --unset-id
 phlex -c <(jsonnet \
-  --ext-str events="$n" \
   --ext-str infile="$workdir/unset_input.root" \
   --ext-str simout="$workdir/sim_unset.root" \
   --ext-str histo="$workdir/valid_unset.root" \

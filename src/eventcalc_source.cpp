@@ -135,8 +135,8 @@ class EventCalcSource {
           "eventcalc_source: input exhausted — the workflow requested event " +
           std::to_string(entry) + " but '" + reader_.file_name() +
           "' holds only " + std::to_string(reader_.size()) +
-          " decays. Reduce the driver's event count (see "
-          "scripts/count_eventcalc_events.py) or provide a larger file.");
+          " decays. Reduce the driver's event count, or use the "
+          "eventcalc_entries driver, which counts the decays itself.");
     }
     return entry;
   }

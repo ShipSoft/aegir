@@ -45,6 +45,12 @@ root = ">=6.42"
 # aegir/phlex are C++23 — pull the matching ROOT build variant.
 root_cxx_standard = "==23"
 geant4 = ">=11.5"
+# geant4 depends on hdf5. conda-forge's hdf5 2.3.1 builds all have build
+# number 1 (conda-forge/hdf5-feedstock lost the nompi +100 offset in #344),
+# so a fresh solve can take an MPI build, whose libfabric needs a newer glibc
+# than the 2.17 sysroot and breaks linking the tests. Drop once hdf5 nompi
+# builds are preferred again.
+hdf5 = { version = "*", build = "nompi*" }
 pythia8 = ">=8.312"
 random123 = "*"
 # SHiP::random::PhiloxRng, the generators' per-event RNG.
